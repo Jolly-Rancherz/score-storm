@@ -1,53 +1,28 @@
-// A bot plays the real page in real time using real pointer events (drag mode), at a phone size.
+// Real-time bot play in WebKit at three phone sizes: a novice and a skilled player in the actual app.
 import { createRequire } from 'node:module';
 const require = createRequire('/workspace/cookbook/tools/');
 const { webkit } = require('playwright');
 import { serve } from '../tools/serve.mjs';
-const srv = await serve(8125);
+const srv = await serve(8128);
 const b = await webkit.launch();
-const [w, h, mode, secs] = [+(process.argv[2] || 393), +(process.argv[3] || 852), process.argv[4] || 'drag', +(process.argv[5] || 30)];
-const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-const page = await ctx.newPage();
-const errs = [];
-page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
-await page.addInitScript((mode) => localStorage.setItem('scorestorm.v1', JSON.stringify({ v: 1, settings: { controlMode: mode, musicOn: false } })), mode);
-await page.goto('http://localhost:8125/');
-await page.evaluate(() => __ss.menu.skip());
-await page.waitForTimeout(100);
-await page.click('#btnPlay', { force: true });
-const res = await page.evaluate(async ([secs, mode]) => {
-  const { Bot } = await import('/tools/bot.mjs');
-  const stage = document.getElementById('stage');
-  const r = stage.getBoundingClientRect();
-  const bot = new Bot('casual', 5);
-  const ev = (type, x) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'touch', clientX: r.left + x, clientY: r.top + r.height * 0.7, bubbles: true, isPrimary: true }));
-  let finger = r.width / 2, down = false, runs = 0, lastScores = [], t0 = performance.now(), prev = performance.now();
-  while ((performance.now() - t0) / 1000 < secs) {
-    await new Promise((res) => requestAnimationFrame(res));
-    const g = __ss.play.game, now = performance.now(), dt = Math.min(0.05, (now - prev) / 1000); prev = now;
-    if (g.state === 'dead') {
-      if (down) { ev('pointerup', finger); down = false; }
-      lastScores.push(g.score); runs++;
-      await new Promise((res) => setTimeout(res, 400));
-      ev('pointerdown', r.width / 2); ev('pointerup', r.width / 2); // one tap restarts
-      bot.nextThink = 0; bot.targetX = null; bot.lastScore = 0;
-      continue;
-    }
-    const want = bot.next(g, dt);
-    if (mode === 'drag') {
-      if (!down) { ev('pointerdown', finger); down = true; }
-      finger += (want - g.ship.targetX) * __ss.view.scale;
-      finger = Math.max(8, Math.min(r.width - 8, finger));
-      ev('pointermove', finger);
-    } else {
-      const dir = want - g.ship.x;
-      const x = Math.abs(dir) < 6 ? null : dir > 0 ? r.width * 0.8 : r.width * 0.2;
-      if (x === null) { if (down) { ev('pointerup', finger); down = false; } }
-      else { if (down) ev('pointerup', finger); finger = x; ev('pointerdown', x); down = true; }
-    }
-  }
-  return { runs, lastScores, cur: __ss.play.game.score, perf: { avg: __ss.perf.sum / __ss.perf.frames, upd: __ss.perf.upd / __ss.perf.frames, ren: __ss.perf.ren / __ss.perf.frames } };
-}, [secs, mode]);
-console.log(`${w}x${h} ${mode}:`, JSON.stringify(res), 'errors', JSON.stringify(errs));
-await page.screenshot({ path: `tests/out/bot-${w}-${mode}.png` });
+async function one(w, h, skill, seed) {
+  const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage(); const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  await page.goto('http://localhost:8128/', { waitUntil: 'load' });
+  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(150);
+  await page.click('#btnPlay', { force: true });
+  await page.evaluate(async ([skill, seed]) => {
+    const { Bot } = await import('/tools/bot.mjs'); const bt = new Bot(skill, seed), p = __ss.play;
+    p.steer = (dt) => { p.game.setTarget(bt.next(p.game, dt)); };
+  }, [skill, seed]);
+  const t0 = Date.now(); let r;
+  while (Date.now() - t0 < 45000) { await page.waitForTimeout(250); r = await page.evaluate(() => { const g = __ss.play.game; return { dead: g.state === 'dead', score: g.score, t: g.time, tier: g.tier, grazes: g.grazes }; }); if (r.dead) break; }
+  await ctx.close();
+  return { w, skill, ...r, errs: errs.length };
+}
+const jobs = [];
+for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) for (const [skill, seed] of [['novice', 1], ['novice', 2], ['average', 3], ['skilled', 4]]) jobs.push(one(w, h, skill, seed));
+const out = await Promise.all(jobs);
+for (const r of out) console.log(`${String(r.w).padEnd(4)} ${r.skill.padEnd(8)} ${r.dead ? 'died' : 'alive'} at ${r.t.toFixed(1)}s score ${r.score} level ${r.tier} grazes ${r.grazes} errors ${r.errs}`);
 await b.close(); srv.close();

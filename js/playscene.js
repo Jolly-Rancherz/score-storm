@@ -417,9 +417,9 @@ export class PlayScene {
     const w = W, h = view.H;
     if (fx.flash) {
       const t = fx.flash.life / fx.flash.max;
-      const gr = ctx.createRadialGradient(w / 2, h / 2, h * 0.12, w / 2, h / 2, h * 0.72);
-      gr.addColorStop(0, fx.flash.color + '00');
-      gr.addColorStop(1, fx.flash.color + Math.round(Math.min(1, fx.flash.a * t * 1.25) * 255).toString(16).padStart(2, '0'));
+      const gr = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, h * 0.75);
+      const hex = (k) => Math.round(Math.min(1, fx.flash.a * t * k) * 255).toString(16).padStart(2, '0');
+      gr.addColorStop(0, fx.flash.color + '00'); gr.addColorStop(0.5, fx.flash.color + hex(0.12)); gr.addColorStop(1, fx.flash.color + hex(1.25));
       ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = fx.flash.a * t * 0.12; ctx.fillStyle = fx.flash.color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
     }
