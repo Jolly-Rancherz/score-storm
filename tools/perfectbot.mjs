@@ -51,6 +51,7 @@ export class PerfectBot {
       let r = this.search(g);
       // pockets where waiting for the right wall phase is needed: look further ahead until the plan makes progress
       for (let h = this.horizon * 2; r.ok && r.y - g.ball.y < 120 && h <= this.horizon * 6; h += this.horizon) r = this.search(g, h);
+      if (!r.ok) { const b0 = this.beam; this.beam = b0 * 5; r = this.search(g); this.beam = b0; }   // a narrow beam can miss a path that exists: look harder before giving up
       this.plan = r.acts; this.k = 0; if (!r.ok) this.dead++;
     }
     const atTick = this.frame % FRAMES === 0;

@@ -81,6 +81,19 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   await page.click('#btnResume', { force: true });
   await page.keyboard.press('Space'); await page.waitForTimeout(30);
   ok(await page.evaluate((t) => __ss.play.game.lastTap > t, hop2.t), 'space bar hops too');
+  // hold to charge: the ring fills while a thumb is down, and letting go gives the big jump
+  await page.mouse.move(w * 0.3, h * 0.7); await page.waitForTimeout(260);   // let the last hop's anti-mash window pass
+  await page.mouse.down(); await page.waitForTimeout(160);
+  const mid = await page.evaluate(() => { const g = __ss.play.game; return { c: g.charging, ch: g.charge }; });
+  await page.waitForTimeout(500);
+  const fullc = await page.evaluate(() => { const g = __ss.play.game; return { c: g.charging, ch: g.charge }; });
+  await page.mouse.up(); await page.waitForTimeout(20);
+  const big = await page.evaluate(() => { const g = __ss.play.game; return { c: g.charging, vy: g.ball.vy }; });
+  ok(mid.c && mid.ch > 0 && mid.ch < 1 && fullc.ch === 1 && !big.c && big.vy < -430, `holding charges (${mid.ch.toFixed(2)} then ${fullc.ch}) and letting go makes the big jump (vy ${big.vy.toFixed(0)})`);
+  await page.mouse.down(); await page.waitForTimeout(120);
+  await page.evaluate(() => __ss.pause()); await page.mouse.up(); await page.waitForTimeout(30);
+  ok(await page.evaluate(() => !__ss.play.game.charging && __ss.play.paused), 'pausing mid-charge cancels the charge');
+  await page.click('#btnResume', { force: true });
 
   // real play with bots: the HUD, gems and effects all render, nothing throws
   await page.evaluate(() => __ss.play.restart());
