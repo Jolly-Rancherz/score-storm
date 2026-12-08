@@ -14,7 +14,7 @@ function safeAlong(g, from, to, speed, ignored, margin) {
   // simulate the ship moving from -> to at `speed` and check it never overlaps a block
   const dist = Math.abs(to - from);
   const tTravel = dist / speed;
-  const tEnd = tTravel + 0.45;
+  const tEnd = tTravel + 0.9;
   for (let t = 0; t <= tEnd; t += 0.025) {
     const x = t >= tTravel ? to : from + Math.sign(to - from) * speed * t;
     for (const d of g.digits) {

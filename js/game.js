@@ -33,7 +33,7 @@ export function sizeFor(k) {
 
 /** Fall speed in world units per second for a given score (before the speed option and screen scale). */
 export function speedFor(score) {
-  return 115 + 360 * (1 - Math.exp(-score / 42));
+  return 115 + 440 * (1 - Math.exp(-score / 40));
 }
 
 function hash(seed, kind, n) {
@@ -177,7 +177,7 @@ export class Game {
 
   aimProb() {
     const s = this.score;
-    return s < 5 ? 0 : Math.min(0.8, 0.15 + 0.016 * (s - 5));
+    return s < 5 ? 0 : Math.min(0.85, 0.15 + 0.02 * (s - 5));
   }
 
   /** Place a group of falling blocks, keeping at least one reachable gap for the ship at all times. */
