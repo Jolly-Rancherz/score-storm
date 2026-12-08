@@ -1,6 +1,6 @@
 /* Shellfall service worker: caches everything so the game plays offline.
    VERSION and ASSETS are rewritten by tools/build.mjs on every release. */
-const VERSION = 'a43c8df70e';
+const VERSION = 'faba567ef2';
 const CACHE = 'score-storm-' + VERSION;
 const ASSETS = [
   "./",
@@ -33,6 +33,7 @@ const ASSETS = [
   "./js/fx.js",
   "./js/game.js",
   "./js/haptics.js",
+  "./js/legacy.js",
   "./js/main.js",
   "./js/maps.js",
   "./js/menuscene.js",
