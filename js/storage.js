@@ -13,7 +13,8 @@ export function seedFromKey(key) {
   for (const c of key) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
-const blankStats = () => ({ sparks: 0, hot: 0, near: 0, time: 0, bestChain: 0, bestTime: 0, totalScore: 0 });
+// sparks / hot / near / bestChain are v0.1 numbers, kept so lifetime totals are never lost
+const blankStats = () => ({ sparks: 0, hot: 0, near: 0, bestChain: 0, grazes: 0, perfects: 0, bestMult: 0, bestTier: 0, waves: 0, time: 0, bestTime: 0, totalScore: 0 });
 
 export const DEFAULT_SETTINGS = {
   controlMode: 'drag',   // 'drag' | 'tap'
@@ -60,7 +61,7 @@ export class Store {
   constructor(storage) {
     this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
     this.listeners = new Set();
-    this.data = { v: 1, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] };
+    this.data = { v: 2, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
     this.fresh = true;
     this.load();
   }
@@ -70,7 +71,7 @@ export class Store {
       if (txt) {
         const d = JSON.parse(txt);
         this.data = {
-          v: 1,
+          v: 2,
           best: Number.isFinite(d.best) && d.best > 0 ? Math.floor(d.best) : 0,
           runs: Number.isFinite(d.runs) && d.runs > 0 ? Math.floor(d.runs) : 0,
           settings: sanitize(d.settings),
@@ -82,8 +83,23 @@ export class Store {
           recent: Array.isArray(d.recent) ? d.recent.filter((r) => r && Number.isFinite(r.s) && r.s >= 0).slice(0, 10).map((r) => ({ s: Math.floor(r.s), d: !!r.d, t: Number.isFinite(r.t) ? r.t : 0 })) : [],
         };
         this.fresh = false;
+        if (d.v !== 2) this.migrate(d);
+        else this.data.legacyBest = Number.isFinite(d.legacyBest) ? d.legacyBest : 0;
       }
     } catch (e) { /* corrupt or blocked: keep defaults */ }
+  }
+  /**
+   * 0.1 -> 0.2: scoring changed completely (points used to come from collecting sparks), so old scores can't be
+   * compared with new ones. The gameplay bests and the recent-score list start fresh; the old best is kept as
+   * `legacyBest` for the stats screen. Runs, lifetime stats, badges, settings and play time are all kept.
+   */
+  migrate(d) {
+    this.data.legacyBest = Number.isFinite(d.best) && d.best > 0 ? Math.floor(d.best) : 0;
+    this.data.best = 0;
+    this.data.daily = { key: '', best: 0 };
+    this.data.recent = [];
+    this.data.v = 2;
+    this.save();
   }
   save() {
     try { this.storage && this.storage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* ignore */ }
@@ -109,7 +125,7 @@ export class Store {
   /** Today's daily best (0 if you haven't played today's seed yet). */
   dailyBest(key = dateKey()) { return this.data.daily.key === key ? this.data.daily.best : 0; }
   /**
-   * Save one finished run. `run` = { score, time, sparks, hot, near, chain, daily, key }.
+   * Save one finished run. `run` = { score, time, grazes, perfects, streak, tier, waves, daily, key }.
    * Normal and daily runs have separate best scores. Returns { newBest, badges }.
    */
   recordRun(run, now = Date.now()) {
@@ -123,9 +139,10 @@ export class Store {
       else if (d.daily.key !== run.key) d.daily = { key: run.key, best: run.score };
     } else if (newBest) d.best = run.score;
     const st = d.stats;
-    st.sparks += run.sparks; st.hot += run.hot; st.near += run.near;
+    st.grazes += run.grazes; st.perfects += run.perfects; st.waves += run.waves ?? 0;
     st.time += run.time; st.totalScore += run.score;
-    st.bestChain = Math.max(st.bestChain, run.chain);
+    st.bestMult = Math.max(st.bestMult, run.streak);
+    st.bestTier = Math.max(st.bestTier, run.tier);
     st.bestTime = Math.max(st.bestTime, run.time);
     d.lastPlayed = now;
     d.recent.unshift({ s: run.score, d: !!run.daily, t: now });
@@ -141,7 +158,7 @@ export class Store {
   get average() { return this.data.runs ? this.data.stats.totalScore / this.data.runs : 0; }
   /** Days since the last run (0 if never played). Used only for a friendly welcome-back line. */
   daysAway(now = Date.now()) { return this.data.lastPlayed ? Math.floor((now - this.data.lastPlayed) / 86400000) : 0; }
-  resetAll() { const settings = this.data.settings; this.data = { v: 1, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] }; this.save(); this.emit('best'); }
+  resetAll() { const settings = this.data.settings; this.data = { v: 2, legacyBest: 0, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] }; this.save(); this.emit('best'); }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(key) { for (const fn of this.listeners) fn(key); }
 }

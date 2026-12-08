@@ -1,9 +1,11 @@
 // The game scene: owns a Game, turns its events into juice (particles, shake, sound, haptics) and draws it.
-import { Game, T, W, MILESTONES, resultMessage, sizeFor } from './game.js';
+import { Game, T, W, XL, XR, tierStart, resultMessage } from './game.js';
+import { TIERS } from './config.js';
 import { FX, glowDot } from './fx.js';
-import { drawGlyph, drawText, blockSprite, blit, sprite } from './segments.js';
+import { drawGlyph, gemSprite, blit, sprite } from './segments.js';
 import { dateKey, seedFromKey } from './storage.js';
 
+const HUD = { cw: 26, ch: 44, gap: 7 };
 const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif';
 
 export class PlayScene {
@@ -15,7 +17,7 @@ export class PlayScene {
     this.pointers = new Map();   // id -> { x, startX, anchorX, anchorShip }
     this.primary = null;
     this.keys = { left: false, right: false };
-    this.bump = 0; this.warnPhase = 0; this.scroll = 0; this.banner = null; this.mile = null;
+    this.bump = 0; this.phase = 0; this.scroll = 0; this.tierBanner = null; this.bestBanner = null; this.mile = null; this.jolt = 0; this.cflash = 0; this.shown = 0; this.multPulse = 0;
     this.deadPointers = new Set();
     this.dailyMode = false;
     this.lastKey = '';
@@ -28,24 +30,26 @@ export class PlayScene {
     this.lastKey = dateKey();
     const seed = daily ? seedFromKey(this.lastKey) : undefined;
     const best = daily ? store.dailyBest(this.lastKey) : store.best;
-    if (!this.game) this.game = new Game({ H: view.H, shipY: this.shipRow(), best, seed, speedMul: this.s.gameSpeed, daily });
-    else { this.game.best = best; this.game.daily = daily; this.game.speedMul = this.s.gameSpeed; this.game.setLayout(view.H, this.shipRow()); }
+    if (!this.game) this.game = new Game({ H: view.H, shipY: this.shipRow(), counterY: this.counterRow(), best, seed, speedMul: this.s.gameSpeed, daily });
+    else { this.game.best = best; this.game.daily = daily; this.game.speedMul = this.s.gameSpeed; this.game.setLayout(view.H, this.shipRow(), this.counterRow()); }
     this.game.daily = daily;
     this.game.reset(daily ? seed : (Math.random() * 4294967296) >>> 0);
     this.paused = false;
     this.fx.clear();
     this.fx.calm = this.s.reduceMotion; this.fx.noShake = this.s.reduceShake;
-    this.banner = null; this.mile = null; this.bump = 0;
+    this.tierBanner = null; this.bestBanner = null; this.mile = null; this.bump = 0; this.jolt = 0; this.cflash = 0; this.shown = 0; this.multPulse = 0;
+    view.setTier(1);
     // anyone still holding a finger down keeps control, anchored to where the ship is now
     this.pointers.clear(); this.primary = null; this.deadPointers.clear();
     this.hintOn = true;
-    this.app.sound.setIntensity(0);
+    this.app.sound.setIntensity(1);
   }
   shipRow() { const v = this.app.view; return v.H - Math.max(v.safeBottom / v.scale, 10) - 86; }
+  counterRow() { const v = this.app.view; return v.safeTop / v.scale + 16 + HUD.ch / 2; }
   relayout() {
     if (!this.game) return;
     const v = this.app.view;
-    this.game.setLayout(v.H, this.shipRow());
+    this.game.setLayout(v.H, this.shipRow(), this.counterRow());
   }
   restart() { this.start({ daily: this.dailyMode }); this.app.ui.hideResult(); this.app.ui.showHud(); }
 
@@ -104,80 +108,103 @@ export class PlayScene {
     if (dir) g.setTarget(g.ship.targetX + Math.sign(dir) * 430 * this.s.sensitivity * dt);
   }
 
+
   // ---- update ----------------------------------------------------------------------------------
   update(dtReal) {
     const g = this.game;
     if (!g || this.paused) return;
     const dt = Math.min(dtReal, 0.1);
-    if (g.state === 'play') { this.steer(dt); g.update(dt); }
-    else g.update(dt);
+    if (g.state === 'play') this.steer(dt);
+    g.update(dt);
     this.handle(g.drain());
-    const calm = g.state === 'dead' && g.deadT < 0.06 ? 0.15 : 1;
-    this.fx.update(dt * calm * (g.state === 'play' ? g.timeScale : 1));
-    this.bump = Math.max(0, this.bump - dt * 4);
-    this.warnPhase += dt;
-    this.scroll += dt * (g.fallSpeed * 0.3) * this.app.view.scale * (this.s.reduceMotion ? 0.3 : 1);
-    if (this.banner) { this.banner.t += dt; if (this.banner.t > this.banner.max) this.banner = null; }
-    if (this.mile) { this.mile.t += dt; if (this.mile.t > 1.3) this.mile = null; }
-    this.thrust = (this.thrust || 0) + dt;
+    const dead = g.state === 'dead';
+    this.fx.update(dt * (dead && g.deadT < 0.08 ? 0.2 : 1) * (dead ? 1 : g.timeScale));
+    this.bump = Math.max(0, this.bump - dt * 5);
+    this.jolt = Math.max(0, this.jolt - dt * 4);
+    this.cflash = Math.max(0, this.cflash - dt * 3.5);
+    this.multPulse = Math.max(0, this.multPulse - dt * 3);
+    this.phase += dt;
+    this.scroll += dt * 14 * this.app.view.scale * (this.s.reduceMotion ? 0.3 : 1);
+    this.shown += (g.score - this.shown) * Math.min(1, dt * 18);   // the counter rolls up smoothly
+    for (const k of ['tierBanner', 'bestBanner', 'mile']) { const b = this[k]; if (b) { b.t += dt; if (b.t > b.max) this[k] = null; } }
   }
 
   handle(events) {
-    const { sound, haptics, view, store, ui } = this.app;
+    const { sound, haptics, view } = this.app;
     const g = this.game, fx = this.fx, pal = view.pal;
+    const gemCol = (i) => (pal.solid ? pal.threat : TIERS[i % TIERS.length].gem);
     for (const e of events) {
       switch (e.type) {
-        case 'collect': {
-          const col = e.hot ? pal.warn : pal.spark;
-          fx.dots(e.x, e.y - 4, col, e.hot ? 26 : 14, e.hot ? 230 : 150, 0.6, 7, 200);
-          fx.ring(e.x, e.y - 4, col, e.hot ? 70 : 46, 0.4, 3);
-          fx.text(e.hot ? 'RISKY +3' : '+1', g.ship.x, e.y - 40, col, e.hot ? 22 : 17, 0.8, -50);
-          if (e.chain >= 3 && (e.chain % 5 === 0 || e.chain === 3)) {
-            fx.text(`CHAIN ×${e.chain}`, W / 2, g.shipY - 150, pal.spark, 24, 1.0, -26);
-            fx.dots(W / 2, g.shipY - 150, pal.spark, 10, 200, 0.7, 6, 100);
+        case 'wave': {
+          const x = g.counterX, y = g.counterY + HUD.ch / 2;
+          fx.dots(x, y, gemCol(e.wave.tier - 1), 10, 150, 0.45, 5, 320);
+          fx.shards(x, y, '#ffffff', 5, 170, 0.5);
+          this.jolt = 1; this.cflash = 1;
+          sound.crack();
+          break;
+        }
+        case 'split':
+          fx.dots(e.gem.x, e.gem.y, '#ffffff', 8, 130, 0.4, 5, 100);
+          sound.crack();
+          break;
+        case 'land': {
+          const col = gemCol(e.color);
+          fx.dots(e.x, g.floorY, col, 7, 120, 0.45, 5, 380);
+          fx.shards(e.x, g.floorY, col, 4, 150, 0.6);
+          fx.ripple(e.x, 0.5);
+          sound.land(0.35);
+          break;
+        }
+        case 'graze': {
+          const perfect = e.grade === 'perfect', close = e.grade === 'close';
+          const col = perfect ? pal.spark : close ? pal.player : pal.text;
+          const x = g.ship.x, y = g.shipY;
+          fx.text(`${e.label} +${e.pts}`, x, y - 56, col, perfect ? 24 : close ? 20 : 16, perfect ? 1.0 : 0.8, -42);
+          fx.dots(e.x, y - 8, col, perfect ? 22 : close ? 14 : 8, perfect ? 240 : 150, 0.55, perfect ? 8 : 6, 160);
+          fx.ring(x, y, col, perfect ? 90 : 60, 0.45, perfect ? 5 : 3);
+          if (perfect) { fx.shake(4); fx.flashScreen(pal.spark, 0.16, 0.22); }
+          else if (close) fx.shake(1.5);
+          if (e.up) {
+            this.multPulse = 1;
+            fx.text(`×${e.newMult}`, x, y - 98, pal.spark, 30, 1.0, -30);
+            fx.ring(x, y, pal.spark, 120, 0.6, 5);
+            sound.multUp(e.newMult);
           }
           this.bump = 1;
-          sound.collect(e.chain, e.hot); haptics.collect();
-          sound.setIntensity(e.score);
-          this.hintOn = false;
+          sound.graze(e.grade, e.mult); haptics.graze(e.grade);
           break;
         }
-        case 'land': {
-          const y = g.floorY;
-          fx.dots(e.x, y, pal.threat, 9 * e.power + 4, 150 * e.power + 40, 0.5, 6, 420);
-          fx.shards(e.x, y, pal.threat, 6, 200 * e.power + 60, 0.7);
-          fx.ripple(e.x, e.power);
-          fx.shake(2.2 + 3 * e.power);
-          sound.land(e.power); haptics.land(e.power);
+        case 'clear':
+          if (e.dropped) { fx.text('MULTIPLIER DOWN', g.ship.x, g.shipY - 70, '#ff8aa8', 14, 0.9, -24); sound.multDrop(); }
+          break;
+        case 'score': this.hintOn = false; break;
+        case 'tier': {
+          view.setTier(e.tier);
+          const col = gemCol(e.tier - 1);
+          this.tierBanner = { t: 0, max: 2.1, tier: e.tier, note: e.note, lane: e.lane, prevLane: e.prevLane, color: col };
+          fx.shake(5); fx.flashScreen(col, 0.28, 0.5);
+          fx.dots(W / 2, view.H * 0.33, col, 26, 260, 0.9, 7, 120);
+          sound.tier(); haptics.tier(); sound.setIntensity(e.tier);
           break;
         }
-        case 'near':
-          fx.flashScreen(pal.player, 0.32, 0.28);
-          fx.text('CLOSE!', g.ship.x, g.shipY - 70, pal.player, 24, 0.9, -34);
-          fx.ring(g.ship.x, g.shipY, pal.player, 80, 0.5, 4);
-          sound.near(); haptics.near();
-          break;
-        case 'warn':
-          this.warnFlash = 1;
-          sound.warn();
-          break;
         case 'milestone':
-          this.mile = { n: e.score, t: 0 };
-          fx.dots(W / 2, view.safeTop / view.scale + 52, pal.spark, 16, 190, 0.8, 7, 80);
+          this.mile = { n: e.score, t: 0, max: 1.5 };
+          fx.dots(W / 2, g.counterY + HUD.ch / 2 + 22, pal.spark, 16, 180, 0.8, 7, 80);
           sound.milestone();
           break;
         case 'beat':
-          this.banner = { text: 'NEW BEST!', t: 0, max: 1.9, color: pal.spark };
-          fx.confetti(W, pal.spark); fx.flashScreen(pal.spark, 0.25, 0.4);
+          this.bestBanner = { t: 0, max: 1.7 };
+          fx.confetti(W, pal.spark); fx.flashScreen(pal.spark, 0.2, 0.35);
+          fx.dots(W / 2, g.counterY, pal.spark, 30, 260, 0.9, 8, 140);
           sound.newBest(); haptics.best();
           break;
         case 'death': {
           const x = e.x, y = e.y;
           fx.dots(x, y, pal.player, 34, 320, 0.9, 9, 300);
           fx.shards(x, y, pal.player, 16, 380, 1.0);
-          fx.dots(x, y, pal.threat, 18, 260, 0.8, 8, 300);
+          fx.dots(x, y, gemCol(e.gem ? e.gem.color : 0), 16, 240, 0.8, 8, 300);
           fx.ring(x, y, '#ffffff', 130, 0.6, 6);
-          fx.shake(13); fx.flashScreen(pal.threat, 0.5, 0.45);
+          fx.shake(12); fx.flashScreen('#ffffff', 0.35, 0.3);
           sound.death(); haptics.death();
           this.finishRun(e.result);
           break;
@@ -189,12 +216,12 @@ export class PlayScene {
   finishRun(r) {
     const { store, ui, sound, haptics } = this.app;
     const key = this.lastKey;
-    const rec = store.recordRun({ score: r.score, time: r.time, sparks: r.sparks, hot: r.hot, near: r.near, chain: r.chain, daily: this.dailyMode, key, prevBest: r.prevBest });
+    const rec = store.recordRun({ score: r.score, time: r.time, grazes: r.grazes, perfects: r.perfects, streak: r.streak, tier: r.tier, waves: r.waves, daily: this.dailyMode, key, prevBest: r.prevBest, newBest: r.newBest });
     const m = resultMessage(r);
     this.deadPointers = new Set(this.pointers.keys());
     ui.showResult({ r, m, daily: this.dailyMode, badges: rec.badges, best: this.dailyMode ? store.dailyBest(key) : store.best });
-    if (rec.badges.length) setTimeout(() => sound.badge(), 350);
-    if (r.newBest && r.prevBest > 0) setTimeout(() => { sound.newBest(); haptics.best(); this.fx.confetti(W, this.app.view.pal.spark); }, 120);
+    if (rec.badges.length) setTimeout(() => sound.badge(), 900);
+    if (r.newBest && r.prevBest > 0) setTimeout(() => { sound.newBest(); haptics.best(); this.fx.confetti(W, this.app.view.pal.spark); }, 160);
   }
 
   // ---- drawing --------------------------------------------------------------------------------
@@ -205,9 +232,9 @@ export class PlayScene {
     const sc = view.scale, d = view.dpr;
     ctx.setTransform(d * sc, 0, 0, d * sc, fx.sx * d, fx.sy * d);
     this.drawFloor(ctx, g, pal);
-    this.drawSparks(ctx, g, pal);
-    this.drawDigits(ctx, g, pal);
+    this.drawGems(ctx, g, pal);
     if (g.state === 'play') this.drawShip(ctx, g, pal);
+    if (g.state === 'dead') this.drawKiller(ctx, g, pal);
     fx.draw(ctx);
     fx.drawText(ctx);
     ctx.setTransform(d * sc, 0, 0, d * sc, 0, 0);
@@ -215,20 +242,37 @@ export class PlayScene {
     this.drawOverlays(ctx, g, pal);
   }
 
+  /** Floor line, plus the safe gap of the wave that lands next, so the way through is always readable. */
   drawFloor(ctx, g, pal) {
     const y = g.floorY;
     const gr = ctx.createLinearGradient(0, y, 0, g.H);
-    gr.addColorStop(0, pal.player + '33'); gr.addColorStop(0.25, pal.player + '0d'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, pal.player + '26'); gr.addColorStop(0.25, pal.player + '08'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = gr; ctx.fillRect(-20, y, W + 40, g.H - y);
-    ctx.fillStyle = pal.player; ctx.globalAlpha = 0.5;
+    ctx.fillStyle = pal.player; ctx.globalAlpha = 0.32;
     ctx.fillRect(-20, y - 1, W + 40, 2);
-    ctx.globalAlpha = 0.18; ctx.fillRect(-20, y - 3, W + 40, 6);
     ctx.globalAlpha = 1;
+    const wv = g.state === 'play' ? g.waves.find((q) => q.id >= 0) : null;
+    if (wv) {
+      const gem = wv.gems.find((q) => q.age >= 0);
+      const near = gem ? Math.max(0, Math.min(1, 1 - (y - gem.y) / 520)) : 0;
+      const a = 0.28 + 0.6 * near;
+      const L = Math.max(XL, wv.doorL), R = Math.min(XR, wv.doorR);
+      if (R > L) {
+        ctx.save();
+        ctx.globalAlpha = a; ctx.fillStyle = pal.player;
+        ctx.shadowColor = pal.player; ctx.shadowBlur = pal.solid ? 0 : 10;
+        ctx.fillRect(L, y - 2, R - L, 4);
+        ctx.fillRect(L - 1.5, y - 9, 3, 11); ctx.fillRect(R - 1.5, y - 9, 3, 11);
+        ctx.shadowBlur = 0; ctx.globalAlpha = a * 0.9;
+        ctx.font = `800 11px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(`GAP ${Math.round(wv.gap)}`, (L + R) / 2, y + 17);
+        ctx.restore();
+      }
+    }
     for (const r of this.fx.ripples) {
-      const t = r.t / 0.6, w = 50 + 80 * t * r.power + 30;
+      const t = r.t / 0.6, w = 40 + 60 * t * r.power + 20;
       const lg = ctx.createLinearGradient(r.x - w, 0, r.x + w, 0);
       lg.addColorStop(0, pal.threat + '00'); lg.addColorStop(0.5, pal.threat); lg.addColorStop(1, pal.threat + '00');
-      ctx.globalAlpha = (1 - t) * 0.9; ctx.fillStyle = lg; ctx.fillRect(r.x - w, y - 2, w * 2, 4);
+      ctx.globalAlpha = (1 - t) * 0.6; ctx.fillStyle = lg; ctx.fillRect(r.x - w, y - 2, w * 2, 4);
     }
     ctx.globalAlpha = 1;
   }
@@ -246,154 +290,131 @@ export class PlayScene {
       c.globalAlpha = 1; c.fillStyle = pal.bg; c.beginPath(); c.moveTo(0, -8); c.lineTo(5, 6); c.lineTo(-5, 6); c.closePath(); c.fill();
     });
     ctx.save(); ctx.translate(s.x, y); ctx.rotate(tilt);
-    // engine glow
-    const f = 0.8 + 0.2 * Math.sin(this.thrust * 40);
+    const f = 0.8 + 0.2 * Math.sin(this.phase * 40);
     ctx.globalCompositeOperation = 'lighter';
-    const fl = 26 * f;
-    ctx.globalAlpha = 0.9; ctx.drawImage(glowDot(pal.spark), -9, 10, 18, fl);
-    ctx.globalAlpha = 0.5; ctx.drawImage(glowDot(pal.player), -22, 4, 44, 44);
+    ctx.globalAlpha = 0.9; ctx.drawImage(glowDot(pal.spark), -9, 10, 18, 26 * f);
+    ctx.globalAlpha = 0.45 + 0.4 * this.multPulse; ctx.drawImage(glowDot(g.mult > 1 ? pal.spark : pal.player), -22, 4, 44, 44);
     ctx.restore();
     ctx.save(); ctx.translate(s.x, y); ctx.rotate(tilt);
     blit(ctx, sp, -22, -26, 44, 52);
     ctx.restore();
+    // multiplier chip that rides with the ship, so you never have to look away from the action
+    if (g.mult > 1) {
+      const sc = 1 + 0.35 * this.multPulse;
+      ctx.save(); ctx.translate(s.x, y + 38); ctx.scale(sc, sc);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `900 17px ${FONT}`; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,8,24,0.75)'; ctx.lineJoin = 'round';
+      ctx.strokeText(`×${g.mult}`, 0, 0);
+      ctx.fillStyle = pal.spark; ctx.shadowColor = pal.spark; ctx.shadowBlur = pal.solid ? 0 : 10; ctx.fillText(`×${g.mult}`, 0, 0);
+      ctx.restore();
+    }
   }
 
-  drawSparks(ctx, g, pal) {
-    const t = g.realTime;
-    const draw = (sp, hot) => {
-      if (!sp) return;
-      const pop = Math.min(1, sp.age / 0.2), scale = (0.2 + 0.8 * easeOutBack(pop)) * (1 + 0.1 * Math.sin(t * 6 + sp.x));
-      const warn = !hot && sp.blocks >= 3;
-      const col = hot ? pal.warn : warn ? pal.warn : pal.spark;
-      const y = g.shipY - 2 + Math.sin(t * 3 + sp.x) * 3;
-      ctx.save(); ctx.translate(sp.x, y);
-      ctx.globalCompositeOperation = 'lighter';
-      const R = hot ? 30 : 24;
-      ctx.globalAlpha = 0.6; ctx.drawImage(glowDot(col), -R * scale, -R * scale, R * 2 * scale, R * 2 * scale);
-      ctx.globalCompositeOperation = 'source-over';
-      if (warn || hot) { // brace ring
-        const p = (t * (warn ? 1.6 : 1.1)) % 1;
-        ctx.globalAlpha = (1 - p) * 0.9; ctx.strokeStyle = col; ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.arc(0, 0, (16 + p * 26) * scale, 0, Math.PI * 2); ctx.stroke();
-        ctx.globalAlpha = 0.9; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 17 * scale, 0, Math.PI * 2); ctx.stroke();
+  drawGems(ctx, g, pal) {
+    const dpr = this.app.view.dpr * this.app.view.scale;
+    for (const m of g.gems) {
+      if (m.age < 0) continue;
+      const col = pal.solid ? pal.threat : TIERS[m.color % TIERS.length].gem;
+      const dist = g.floorY - (m.y + m.h / 2), near = Math.max(0, Math.min(1, 1 - dist / 460));
+      // a soft shadow column and a mark on the floor tell you exactly where this gem will land
+      if (m.age > T.slide * 0.8) {
+        ctx.globalAlpha = 0.03 + 0.05 * near; ctx.fillStyle = col;
+        ctx.fillRect(m.x - m.hw, m.y + m.h / 2, m.hw * 2, Math.max(0, g.floorY - m.y - m.h / 2));
+        ctx.globalAlpha = 0.12 + 0.5 * near;
+        ctx.fillRect(m.x - m.hw, g.floorY - 2, m.hw * 2, 4);
       }
       ctx.globalAlpha = 1;
-      ctx.rotate(hot ? t * 1.4 : t * 0.8);
-      const r = (hot ? 17 : 15) * scale, r2 = r * 0.36;
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r2 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
-      ctx.closePath();
-      ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fill(); ctx.shadowBlur = 0;
-      ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-      if (hot || warn) {
-        ctx.save(); ctx.font = `900 13px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 8;
-        ctx.fillText(hot ? '×3 RISKY' : `${sp.blocks} BLOCKS`, sp.x, y - 30 * scale);
-        ctx.restore();
+      const k = Math.min(1, m.age / 0.2), e = 1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2);
+      const sc = 0.45 + 0.55 * e;
+      const sp = gemSprite(m.ch, m.w, m.h, col, pal, dpr);
+      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.rot); ctx.scale(sc, sc);
+      blit(ctx, sp, -m.w / 2, -m.h / 2, m.w, m.h);
+      if (m.kind === 'split' && !m.splitDone && m.y > m.splitY - 170) {   // a crack shows it is about to split
+        const a = Math.min(1, (m.y - (m.splitY - 170)) / 140);
+        ctx.globalAlpha = 0.35 + 0.65 * a; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo(0, -m.h / 2 + 3); ctx.lineTo(-4, -m.h * 0.18); ctx.lineTo(4, 0); ctx.lineTo(-3, m.h * 0.2); ctx.lineTo(0, m.h / 2 - 3); ctx.stroke();
       }
-    };
-    draw(g.spark, false); draw(g.hot, true);
-  }
-
-  drawDigits(ctx, g, pal) {
-    const dpr = this.app.view.dpr * this.app.view.scale;
-    for (const d of g.digits) {
-      if (d.y + d.h / 2 < -4) continue;
-      // landing marker on the floor: brighter as the block gets close, so every hit is readable
-      const dist = g.floorY - (d.y + d.h / 2);
-      const near = Math.max(0, Math.min(1, 1 - dist / 420));
-      ctx.globalAlpha = 0.15 + 0.6 * near;
-      ctx.fillStyle = pal.threat;
-      ctx.fillRect(d.x - d.hw, g.floorY - 2, d.hw * 2, 4);
-      ctx.globalAlpha = 0.06 + 0.1 * near;
-      ctx.fillRect(d.x - d.hw, d.y, d.hw * 2, g.floorY - d.y);
-      // motion trail
-      const tr = ctx.createLinearGradient(0, d.y - d.h / 2 - 90, 0, d.y - d.h / 2);
-      tr.addColorStop(0, pal.threat + '00'); tr.addColorStop(1, pal.threat + '40');
-      ctx.globalAlpha = 1; ctx.fillStyle = tr; ctx.fillRect(d.x - d.w * 0.3, d.y - d.h / 2 - 90, d.w * 0.6, 90);
-      const sp = blockSprite(d.ch, d.w, d.h, pal, dpr);
-      blit(ctx, sp, d.x - d.w / 2, d.y - d.h / 2, d.w, d.h);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
   }
 
+  /** On death the frame freezes and the gem that got you is ringed, so you always see exactly what hit you. */
+  drawKiller(ctx, g, pal) {
+    const k = g.result && g.result.killer;
+    if (!k) return;
+    const p = (g.deadT * 1.6) % 1, base = Math.max(k.w, k.h) * 0.62;
+    ctx.save();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.shadowColor = '#ffffff'; ctx.shadowBlur = pal.solid ? 0 : 12;
+    ctx.globalAlpha = Math.min(1, g.deadT * 6);
+    ctx.beginPath(); ctx.roundRect(k.x - k.w / 2 - 5, k.y - k.h / 2 - 5, k.w + 10, k.h + 10, 20); ctx.stroke();
+    ctx.globalAlpha = (1 - p) * 0.7; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(k.x, k.y, base + p * 34, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
   drawHUD(ctx, g, pal) {
     const { view } = this.app;
-    const top = view.safeTop / view.scale + 20;
-    const str = String(g.score);
-    const cw = 34, ch = 58, gap = 9, cells = Math.max(3, str.length);
+    const top = view.safeTop / view.scale + 16;
+    const { cw, ch, gap } = HUD;
+    const str = String(Math.round(this.shown)), cells = Math.max(3, str.length);
     const total = cells * cw + (cells - 1) * gap;
-    const warn = g.spark && g.spark.blocks >= 3;
-    const pulse = 0.5 + 0.5 * Math.sin(this.warnPhase * 7);
-    const color = warn ? pal.warn : pal.text;
-    const bump = this.bump;
+    const bump = this.bump, jolt = this.jolt;
+    const col = this.tierColor(g, pal);
     ctx.save();
-    ctx.translate(W / 2, top + ch / 2); ctx.scale(1 + 0.22 * bump, 1 + 0.22 * bump); ctx.translate(-W / 2, -(top + ch / 2));
+    ctx.translate(W / 2 + Math.sin(this.phase * 90) * 2.5 * jolt, top + ch / 2 + 3 * jolt);
+    ctx.scale(1 + 0.16 * bump, 1 + 0.16 * bump); ctx.translate(-W / 2, -(top + ch / 2));
     let x = W / 2 - total / 2;
     for (let i = 0; i < cells; i++) {
       const idx = i - (cells - str.length);
       const chr = idx >= 0 ? str[idx] : '8';
-      drawGlyph(ctx, chr, x, top, cw, ch, {
-        color: idx >= 0 ? color : pal.dim, ghost: idx >= 0 ? pal.dim : null,
-        core: idx >= 0 ? '#ffffff' : pal.dim, glow: idx >= 0 ? (warn ? 1.2 + pulse : 1) : 0, alpha: idx >= 0 ? 1 : 0.4,
-      });
+      drawGlyph(ctx, chr, x, top, cw, ch, { color: idx >= 0 ? pal.text : pal.dim, ghost: idx >= 0 ? pal.dim : null, core: idx >= 0 ? '#ffffff' : pal.dim, glow: idx >= 0 ? 0.8 + 0.8 * this.cflash : 0, alpha: idx >= 0 ? 1 : 0.4 });
       x += cw + gap;
     }
     ctx.restore();
-    // best + progress
+    // best, in the corner opposite the pause button
     ctx.save();
-    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-    const by = top + ch + 24;
-    if (g.prevBest > 0) {
-      const wBar = 150, f = Math.min(1, g.score / g.prevBest);
-      ctx.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(ctx, W / 2 - wBar / 2, by + 8, wBar, 5, 2.5); ctx.fill();
-      ctx.fillStyle = f >= 1 ? pal.spark : pal.player; roundRect(ctx, W / 2 - wBar / 2, by + 8, Math.max(5, wBar * f), 5, 2.5); ctx.fill();
-      ctx.font = `800 12px ${FONT}`; ctx.fillStyle = 'rgba(234,242,255,0.72)';
-      ctx.fillText(`BEST ${g.prevBest}`, W / 2, by);
-    } else {
-      ctx.font = `800 12px ${FONT}`; ctx.fillStyle = 'rgba(234,242,255,0.55)';
-      ctx.fillText(g.daily ? 'DAILY RUN' : 'FIRST RUN', W / 2, by);
-    }
-    if (g.daily && g.prevBest > 0) { ctx.font = `800 10px ${FONT}`; ctx.fillStyle = pal.spark; ctx.fillText('DAILY', W / 2, by + 30); }
-    if (warn) {
-      ctx.font = `900 14px ${FONT}`; ctx.fillStyle = pal.warn; ctx.globalAlpha = 0.6 + 0.4 * pulse;
-      ctx.shadowColor = pal.warn; ctx.shadowBlur = 10;
-      ctx.fillText(`BRACE! NEXT SPARK → ${g.score + 1}`, W / 2, by + (g.daily ? 48 : 38));
-    } else if (g.chain >= 2 && g.state === 'play') {
-      ctx.font = `900 13px ${FONT}`; ctx.fillStyle = pal.spark; ctx.globalAlpha = Math.min(1, g.chainT / 0.6);
-      ctx.fillText(`×${g.chain} CHAIN`, W / 2, by + 38);
-    }
+    const bx0 = this.s.leftHanded ? 16 : W - 16;
+    ctx.textAlign = this.s.leftHanded ? 'left' : 'right'; ctx.textBaseline = 'alphabetic';
+    const beaten = g.prevBest > 0 && g.score > g.prevBest;
+    ctx.font = `800 10px ${FONT}`; ctx.fillStyle = 'rgba(234,242,255,0.5)';
+    ctx.fillText(g.daily ? 'DAILY BEST' : 'BEST', bx0, top + 14);
+    ctx.font = `900 18px ${FONT}`; ctx.fillStyle = beaten ? pal.spark : 'rgba(234,242,255,0.85)';
+    ctx.fillText(String(beaten ? g.score : g.prevBest || '–'), bx0, top + 34);
+    ctx.restore();
+    // level bar: LV n  [=====   ]  next
+    const by = top + ch + 16, bw = 128, bx = W / 2 - bw / 2;
+    const t0 = tierStart(g.tier), t1 = g.nextTierAt, f = Math.max(0, Math.min(1, (g.score - t0) / (t1 - t0)));
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 11px ${FONT}`; ctx.textAlign = 'right'; ctx.fillStyle = col; ctx.fillText(`LV ${g.tier}`, bx - 8, by);
+    ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(234,242,255,0.55)'; ctx.fillText(String(t1), bx + bw + 8, by);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; roundRect(ctx, bx, by - 2.5, bw, 5, 2.5); ctx.fill();
+    ctx.fillStyle = col; roundRect(ctx, bx, by - 2.5, Math.max(5, bw * f), 5, 2.5); ctx.fill();
     ctx.restore();
     // milestone chip
     if (this.mile) {
-      const t = this.mile.t / 1.3, a = t < 0.15 ? t / 0.15 : t > 0.75 ? (1 - t) / 0.25 : 1;
+      const t = this.mile.t / this.mile.max, a = t < 0.12 ? t / 0.12 : t > 0.7 ? (1 - t) / 0.3 : 1;
       ctx.save(); ctx.globalAlpha = a; ctx.textAlign = 'center';
-      ctx.font = `900 17px ${FONT}`; ctx.fillStyle = pal.spark; ctx.shadowColor = pal.spark; ctx.shadowBlur = 12;
-      ctx.fillText(`★ ${this.mile.n} ★`, W / 2, by + 78 + (1 - a) * 10);
+      ctx.font = `900 17px ${FONT}`; ctx.fillStyle = pal.spark; ctx.shadowColor = pal.spark; ctx.shadowBlur = pal.solid ? 0 : 12;
+      ctx.fillText(`★ ${this.mile.n} ★`, W / 2, by + 34 + (1 - a) * 8);
       ctx.restore();
     }
     // first-run hint
-    if (this.hintOn && g.score === 0 && g.state === 'play' && this.app.store.runs < 3) {
-      ctx.save(); ctx.textAlign = 'center'; ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.warnPhase * 3);
+    if (this.hintOn && g.score === 0 && g.time < 5 && this.app.store.runs < 4) {
+      ctx.save(); ctx.textAlign = 'center'; ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.phase * 3);
       ctx.font = `800 14px ${FONT}`; ctx.fillStyle = pal.text;
       const tap = this.s.controlMode === 'tap';
-      ctx.fillText(tap ? 'HOLD THE LEFT OR RIGHT SIDE' : 'DRAG ANYWHERE TO MOVE', W / 2, g.shipY - 90);
-      ctx.fillStyle = pal.spark; ctx.fillText('GRAB THE SPARKS', W / 2, g.shipY - 70);
+      ctx.fillText(tap ? 'HOLD THE LEFT OR RIGHT SIDE' : 'DRAG ANYWHERE TO MOVE', W / 2, g.shipY - 110);
+      ctx.fillStyle = pal.spark; ctx.fillText('SLIP THROUGH THE GAP · GRAZE FOR POINTS', W / 2, g.shipY - 90);
       ctx.restore();
     }
   }
+  tierColor(g, pal) { return pal.solid ? pal.threat : TIERS[(g.tier - 1) % TIERS.length].gem; }
 
   drawOverlays(ctx, g, pal) {
     const { view } = this.app, fx = this.fx;
     const w = W, h = view.H;
-    // warning vignette while the next spark is a big roll-over
-    if (g.state === 'play' && g.spark && g.spark.blocks >= 3 && !this.s.reduceMotion) {
-      const a = 0.10 + 0.08 * (0.5 + 0.5 * Math.sin(this.warnPhase * 6));
-      const gr = ctx.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, h * 0.75);
-      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, pal.warn + Math.round(a * 255).toString(16).padStart(2, '0'));
-      ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-    }
     if (fx.flash) {
       const t = fx.flash.life / fx.flash.max;
       const gr = ctx.createRadialGradient(w / 2, h / 2, h * 0.12, w / 2, h / 2, h * 0.72);
@@ -402,14 +423,24 @@ export class PlayScene {
       ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = fx.flash.a * t * 0.12; ctx.fillStyle = fx.flash.color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
     }
-    if (this.banner && g.state === 'play') {
-      const b = this.banner, t = b.t / b.max, e = Math.min(1, b.t / 0.25);
-      const a = t > 0.8 ? (1 - t) / 0.2 : 1;
-      ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, h * 0.36); ctx.scale(0.6 + 0.4 * easeOutBack(e), 0.6 + 0.4 * easeOutBack(e));
-      ctx.textAlign = 'center'; ctx.font = `900 44px ${FONT}`;
-      ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(5,8,24,0.8)'; ctx.lineJoin = 'round'; ctx.strokeText(b.text, 0, 0);
-      ctx.shadowColor = b.color; ctx.shadowBlur = 24; ctx.fillStyle = b.color; ctx.fillText(b.text, 0, 0);
+    const punch = (b, y, size, text, color, sub) => {
+      const t = b.t / b.max, e = Math.min(1, b.t / 0.22), a = t > 0.78 ? (1 - t) / 0.22 : 1, s = 0.6 + 0.4 * easeOutBack(e);
+      ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, y); ctx.scale(s, s);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `900 ${size}px ${FONT}`;
+      ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(5,8,24,0.8)'; ctx.lineJoin = 'round'; ctx.strokeText(text, 0, 0);
+      ctx.shadowColor = color; ctx.shadowBlur = pal.solid ? 0 : 22; ctx.fillStyle = color; ctx.fillText(text, 0, 0);
+      ctx.shadowBlur = 0;
+      sub.forEach((ln, i) => { ctx.font = `800 ${i ? 14 : 16}px ${FONT}`; ctx.lineWidth = 4; ctx.strokeText(ln, 0, size * 0.62 + i * 22); ctx.fillStyle = i ? 'rgba(234,242,255,0.8)' : '#fff'; ctx.fillText(ln, 0, size * 0.62 + i * 22); });
       ctx.restore();
+    };
+    if (g.state === 'play') {
+      if (this.tierBanner) {
+        const b = this.tierBanner;
+        const sub = [b.note || 'Faster gems'];
+        if (b.lane < b.prevLane) sub.push(`Gaps shrink ${Math.round(b.prevLane)} → ${Math.round(b.lane)}`);
+        punch(b, h * 0.33, 46, `LEVEL ${b.tier}`, b.color, sub);
+      }
+      if (this.bestBanner) punch(this.bestBanner, this.game.counterY + 118, 26, 'NEW BEST!', pal.spark, []);
     }
   }
 }

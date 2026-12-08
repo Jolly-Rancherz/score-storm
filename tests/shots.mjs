@@ -1,66 +1,43 @@
-// Screenshots + scenario play. Usage: node tests/shots.mjs [outdir]
+// Plays with a bot in WebKit and saves screenshots at interesting moments. Usage: node tests/shots.mjs [skill] [w] [h] [prefix]
 import { createRequire } from 'node:module';
 const require = createRequire('/workspace/cookbook/tools/');
 const { webkit } = require('playwright');
 import { serve } from '../tools/serve.mjs';
-const out = process.argv[2] || 'tests/out';
-const srv = await serve(8123);
+const [skill = 'skilled', W = '393', H = '852', prefix = 'shot'] = process.argv.slice(2);
+const srv = await serve(8126);
 const b = await webkit.launch();
-async function newPage(w = 393, h = 852, init) {
-  const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-  const page = await ctx.newPage();
-  page.errs = [];
-  page.on('pageerror', (e) => page.errs.push('pageerror ' + e.message));
-  page.on('console', (m) => { if (m.type() === 'error') page.errs.push(m.text()); });
-  if (init) await page.addInitScript(init);
-  await page.goto('http://localhost:8123/', { waitUntil: 'load' });
-  return page;
-}
-const saved = () => localStorage.setItem('scorestorm.v1', JSON.stringify({ v: 1, best: 42, runs: 23, settings: { musicOn: false, masterOn: false }, stats: { sparks: 480, hot: 12, near: 31, time: 1830, bestChain: 9, bestTime: 112, totalScore: 640 }, badges: { first: 1, s10: 1, s25: 1, chain5: 1, hot1: 1, near3: 1, runs10: 1 }, daily: { key: '', best: 0 }, dailyRuns: 2, lastPlayed: Date.now() - 4 * 86400000, recent: [31, 12, 42, 25, 8, 19, 33, 27, 14, 38].map((s) => ({ s, d: false, t: 0 })) }));
-const page = await newPage(393, 852, saved);
-await page.waitForTimeout(2200);
-await page.screenshot({ path: `${out}/01-home.png` });
+const ctx = await b.newContext({ viewport: { width: +W, height: +H }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errs = [];
+page.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+await page.goto('http://localhost:8126/', { waitUntil: 'load' });
+await page.evaluate(() => __ss.menu.skip());
+await page.waitForTimeout(200);
 await page.click('#btnPlay', { force: true });
-await page.waitForTimeout(300);
-// set up a lively moment: score 37, a few blocks falling, a risky spark
-await page.evaluate(() => {
-  window.__ssFrozen = false;
-  const g = __ss.play.game;
-  g.score = 37; g.prevBest = 42; g.sparks = 37; g.best = 42;
-  g.digits.length = 0;
-  g.debugDrop('3', 90, 300); g.debugDrop('7', 250, 120); g.debugDrop('1', 170, 480, 1);
-  g.ship.x = g.ship.targetX = 200; g.chain = 4; g.chainT = 2;
-  g.spark = { x: 80, hot: false, value: 1, blocks: 1, age: 1 }; g.hot = { x: 290, hot: true, value: 3, blocks: 1, age: 1 };
-});
-await page.waitForTimeout(250);
-await page.screenshot({ path: `${out}/02-play.png` });
-// roll-over warning
-await page.evaluate(() => {
-  const g = __ss.play.game; g.score = 98; g.digits.length = 0; g.ship.x = g.ship.targetX = g.spark.x - 5; g.update(0.02);
-});
-await page.waitForTimeout(400);
-await page.screenshot({ path: `${out}/03-warn.png` });
-// die
-await page.evaluate(() => { const g = __ss.play.game; g.digits.length = 0; g.score = 40; g.debugDrop('8', g.ship.x, g.shipY - 30); });
-await page.waitForTimeout(500);
-await page.screenshot({ path: `${out}/04-gameover.png` });
-await page.tap('#btnMenu', { force: true });
-await page.waitForTimeout(300);
-await page.tap('#btnGear', { force: true });
-await page.waitForTimeout(500);
-await page.screenshot({ path: `${out}/05-settings.png` });
-await page.evaluate(() => { document.getElementById('settingsBody').scrollTop = 560; });
-await page.waitForTimeout(150);
-await page.screenshot({ path: `${out}/05b-settings.png` });
-await page.evaluate(() => { document.getElementById('settingsBody').scrollTop = 1250; });
-await page.waitForTimeout(150);
-await page.screenshot({ path: `${out}/05c-settings.png` });
-await page.tap('#btnSettingsDone', { force: true });
-await page.tap('#btnStats', { force: true });
-await page.waitForTimeout(500);
-await page.screenshot({ path: `${out}/06-stats.png` });
-await page.evaluate(() => { document.getElementById('statsBody').scrollTop = 600; });
-await page.waitForTimeout(150);
-await page.screenshot({ path: `${out}/06b-stats.png` });
-console.log('errors', JSON.stringify(page.errs));
+await page.evaluate(async (skill) => {
+  const { Bot } = await import('/tools/bot.mjs');
+  const bot = new Bot(skill, 5);
+  const play = __ss.play;
+  play.steer = (dt) => { play.game.setTarget(bot.next(play.game, dt)); };
+  window.__log = [];
+  const g = play.game;
+  const orig = g.emit.bind(g);
+  g.emit = (t, d) => { if (['tier', 'graze', 'beat', 'milestone'].includes(t)) window.__log.push([t, Math.round(g.time * 10) / 10]); return orig(t, d); };
+}, skill);
+const want = { graze: 0, tier: 0 };
+let n = 0, tierShots = 0, grazeShots = 0;
+for (let i = 0; i < 400; i++) {
+  await page.waitForTimeout(60);
+  const st = await page.evaluate(() => ({ s: __ss.play.game.state, t: __ss.play.game.time, tb: !!__ss.play.tierBanner, bb: !!__ss.play.bestBanner, mp: __ss.play.multPulse, mult: __ss.play.game.mult, tier: __ss.play.game.tier, score: __ss.play.game.score }));
+  if (st.s === 'dead') break;
+  if (st.t > 1.2 && n === 0) { n++; await page.screenshot({ path: `previews/${prefix}-early.png` }); }
+  if (st.t > 4 && n === 1) { n++; await page.screenshot({ path: `previews/${prefix}-play.png` }); }
+  if (st.mp > 0.7 && st.mult >= 3 && grazeShots < 1) { grazeShots++; await page.screenshot({ path: `previews/${prefix}-multiplier.png` }); }
+  if (st.tb && tierShots < 1 && st.tier >= 3) { tierShots++; await page.waitForTimeout(250); await page.screenshot({ path: `previews/${prefix}-tier.png` }); }
+}
+console.log(await page.evaluate(() => JSON.stringify({ state: __ss.play.game.state, score: __ss.play.game.score, t: __ss.play.game.time, tier: __ss.play.game.tier, log: window.__log.slice(-12) })));
+await page.waitForTimeout(900);
+await page.screenshot({ path: `previews/${prefix}-over.png` });
+console.log('errors', JSON.stringify(errs));
 await b.close(); srv.close();

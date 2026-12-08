@@ -1,7 +1,7 @@
 // DOM screens on top of the canvas: home, HUD button, game over, pause, settings, stats and badges.
 import { textSVG } from './segments.js';
 import { SPEED_OPTIONS, VERSION } from './config.js';
-import { BADGES, badgeById } from './achievements.js';
+import { BADGES, badgeById, nextBadge } from './achievements.js';
 import { hapticsSupported } from './haptics.js';
 import { dateKey } from './storage.js';
 
@@ -11,7 +11,8 @@ const ICON = {
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>',
 };
-const BADGE_ICON = { first: '✦', s10: '🔥', s25: '⚡', s50: '🌪', s100: '💯', s250: '🛡', s500: '🌀', s1000: '👑', chain5: '🔗', chain10: '⛓', hot1: '🎲', hot25: '🎯', near3: '😮', beat: '🏆', runs10: '📅', runs100: '☔', daily1: '☀️', daily10: '🗓' };
+
+const BADGE_ICON = { first: '✦', s10: '🔥', s25: '⚡', s50: '🌪', s100: '💯', s250: '🛡', s500: '🌀', s1000: '👑', lv3: '③', lv5: '⑤', lv7: '⑦', perfect1: '🎯', perfect10: '🧘', mult4: '✖️', mult8: '💎', beat: '🏆', runs10: '📅', runs100: '☔', daily1: '☀️', daily10: '🗓' };
 
 export class UI {
   constructor(app) {
@@ -19,7 +20,7 @@ export class UI {
     this.cb = {};
     this.settingsFrom = null;
     this.el = {};
-    for (const id of ['home', 'hud', 'result', 'pause', 'settings', 'stats', 'btnGear', 'btnPlay', 'btnDaily', 'btnStats', 'btnPause', 'btnMenu', 'btnResume', 'btnRestart', 'btnPauseSettings', 'btnPauseMenu', 'btnSettingsDone', 'btnStatsDone', 'hLast', 'hBest', 'welcome', 'dailyV', 'badgesV', 'resCard', 'resTag', 'resHead', 'resMsg', 'resScore', 'resBest', 'resBadges', 'gapbar', 'gapFill', 'gapMark', 'again', 'settingsBody', 'statsBody', 'playLabel'])
+    for (const id of ['home', 'hud', 'result', 'pause', 'settings', 'stats', 'btnGear', 'btnPlay', 'btnDaily', 'btnStats', 'btnPause', 'btnMenu', 'btnResume', 'btnRestart', 'btnPauseSettings', 'btnPauseMenu', 'btnSettingsDone', 'btnStatsDone', 'hLast', 'hBest', 'welcome', 'dailyV', 'badgesV', 'resCard', 'resTag', 'resHead', 'resMsg', 'resSub', 'resHl', 'resNext', 'resScore', 'resBest', 'resBadges', 'gapbar', 'gapFill', 'gapMark', 'again', 'settingsBody', 'statsBody', 'playLabel'])
       this.el[id] = $(id);
     this.el.btnGear.innerHTML = ICON.gear;
     this.el.btnPause.innerHTML = ICON.pause;
@@ -53,7 +54,7 @@ export class UI {
     e.hBest.textContent = st.best;
     const days = st.daysAway();
     let w = '';
-    if (st.runs === 0) w = 'Grab the sparks. Dodge the numbers.';
+    if (st.runs === 0) w = 'Slip through the gap. Graze the gems for points.';
     else if (days >= 2) w = `Welcome back! Your best is ${st.best}. Jump right in.`;
     else if (st.best > 0 && st.lastScore !== null && st.lastScore >= st.best) w = 'That was your best. Can you beat it?';
     e.welcome.textContent = w;
@@ -75,9 +76,15 @@ export class UI {
     e.resHead.textContent = m.head;
     e.resHead.className = 'res-head ' + m.tone;
     e.resCard.classList.toggle('best', m.tone === 'best');
-    e.resMsg.textContent = m.msg;
+    e.resMsg.textContent = m.lines[0];
+    e.resSub.textContent = m.lines[1] || '';
+    const hl = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+    e.resHl.innerHTML = hl('×' + r.streak, 'best multiplier') + hl(r.grazes, r.grazes === 1 ? 'graze' : 'grazes') + hl(r.perfects, r.perfects === 1 ? 'perfect' : 'perfects');
+    const nb = nextBadge(this.app.store.data, Math.max(r.score, 0));
+    e.resNext.textContent = nb ? `Next badge: ${nb.badge.name} · ${nb.left} to go` : '';
+    e.resNext.style.display = nb ? '' : 'none';
     e.resBest.textContent = best;
-    e.resBadges.innerHTML = badges.map((id) => `<span class="chip">★ ${badgeById(id).name}</span>`).join('');
+    e.resBadges.innerHTML = badges.map((id, i) => `<span class="chip" style="animation-delay:${0.5 + i * 0.35}s">★ ${badgeById(id).name}</span>`).join('');
     // count the score up quickly so every run ends with a little flourish
     const target = r.score; const dur = Math.min(700, 260 + target * 8);
     const t0 = performance.now();
@@ -162,7 +169,7 @@ export class UI {
       note('On iPhone, the Ring/Silent switch also silences web games. Flip it to Ring to hear Score Storm.'),
     ]);
     group('Haptics', [
-      toggle('haptics', 'Vibration', 'Little buzzes on pick-ups, thuds and near misses.'),
+      toggle('haptics', 'Vibration', 'Little buzzes on grazes, level-ups and crashes.'),
       note(hapticsSupported ? 'Vibration is supported on this device.' : 'Safari on iPhone does not allow web games to vibrate, so this has no effect on iPhone. It works on most Android phones.', hapticsSupported ? '' : 'warnbox'),
     ]);
     group('Accessibility', [
@@ -212,10 +219,11 @@ export class UI {
         ${cell(st.best, 'Best')}${cell(st.lastScore ?? '–', 'Last')}${cell(avg, 'Average')}
         ${cell(st.runs, 'Total runs')}${cell(db || '–', 'Daily best today')}${cell(d.dailyRuns, 'Daily runs')}
       </div></div>
+      ${d.legacyBest ? `<p class="about" style="margin:-4px 2px 14px">Score Storm 0.2 changed how scoring works, so scores started fresh. Your old best of ${d.legacyBest} is kept here for the record.</p>` : ''}
       <div class="group"><h3>Last ${Math.max(recent.length, 1)} runs <span style="opacity:.6;letter-spacing:0;text-transform:none">· gold = best, pink = daily</span></h3><div class="recent">${bars}</div></div>
       <div class="group"><h3>Lifetime</h3><div class="stat-grid">
-        ${cell(s.sparks, 'Sparks')}${cell(s.hot, 'Risky sparks')}${cell(s.near, 'Near misses')}
-        ${cell(s.bestChain || '–', 'Best chain')}${cell(fmtTime(s.bestTime), 'Longest run')}${cell(fmtTime(s.time), 'Time played')}
+        ${cell(s.grazes, 'Grazes')}${cell(s.perfects, 'Perfects')}${cell(s.bestMult ? '×' + s.bestMult : '–', 'Best multiplier')}
+        ${cell(s.bestTier || '–', 'Best level')}${cell(fmtTime(s.bestTime), 'Longest run')}${cell(fmtTime(s.time), 'Time played')}
       </div></div>
       <div class="group"><h3>Badges · ${on} of ${BADGES.length}</h3><div class="badge-grid">${badges}</div>
         <p class="about">Badges never expire and nothing is lost if you take a break.</p></div>`;

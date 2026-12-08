@@ -12,7 +12,7 @@ export const T = {
   shipHalfW: 10, shipHalfH: 12,           // hit box is smaller than the drawn ship, so deaths are always your own fault
   floorOff: 20,
   grazeC: 28, closeC: 16, perfectC: 7,    // clearance (world units between your hit box and a gem) for each graze grade
-  pop: 70,                                // gems hop up this fast when they break off the counter, then fall
+  pop: -70,                                // gems hop up this fast when they break off the counter, then fall
   slide: 0.5,                             // seconds a gem takes to fling out to its column
   maxStreak: 14,
   reachSpeed: 480,                        // speed we assume a thumb can manage when proving a door is reachable
@@ -54,7 +54,8 @@ export function resultMessage(r) {
   const toTier = tierStart(r.tier + 1) - r.score;
   const lines = [];
   if (r.newBest) lines.push(r.prevBest > 0 ? `${pts(r.score - r.prevBest)} past your old best!` : `Now beat ${r.score}!`);
-  else if (toBest === 0) lines.push('Tied your best!');
+  else if (r.prevBest > 0 && toBest === 0) lines.push('Tied your best!');
+  else if (r.prevBest === 0) lines.push('Score a point to set your first best');
   else lines.push(`${toBest} more for a new best`);
   lines.push(`Level ${r.tier} · ${toTier} more for Level ${r.tier + 1}`);
   const tone = r.newBest ? 'best' : toBest > 0 && toBest <= Math.max(3, r.prevBest * 0.1) ? 'close' : 'info';

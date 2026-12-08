@@ -1,5 +1,5 @@
 // The canvas: sizing, the phone-sized layout, safe areas and the shared neon backdrop.
-import { PALETTES, WORLD_W } from './config.js';
+import { PALETTES, WORLD_W, TIERS } from './config.js';
 
 export class View {
   constructor(canvas, stage, probe, store) {
@@ -7,7 +7,7 @@ export class View {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.dpr = 1; this.cssW = 360; this.cssH = 780; this.scale = 1; this.H = 780;
     this.safeTop = 0; this.safeBottom = 0;
-    this.bg = null;
+    this.bg = null; this.tier = 1;
     this.resize();
   }
   get pal() { return PALETTES[this.store.settings.palette] || PALETTES.neon; }
@@ -27,6 +27,9 @@ export class View {
     this.buildBackground();
   }
 
+  /** Level n gets its own backdrop tint. */
+  setTier(t) { if (t !== this.tier) { this.tier = t; this.buildBackground(); } }
+
   buildBackground() {
     const { cssW: w, cssH: h, dpr } = this, pal = this.pal;
     const c = document.createElement('canvas');
@@ -42,12 +45,13 @@ export class View {
         gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = gr; g.fillRect(0, 0, w, h);
       };
-      glow(w * 0.1, h * 0.04, w * 1.05, 'rgba(255,46,147,0.20)');
-      glow(w * 0.95, h * 0.98, w * 1.1, 'rgba(25,230,255,0.17)');
-      glow(w * 0.5, h * 0.5, w * 0.9, 'rgba(70,60,200,0.10)');
+      const [tr, tg, tb] = TIERS[(this.tier - 1) % TIERS.length].tint;
+      glow(w * 0.1, h * 0.04, w * 1.05, `rgba(${tr},${tg},${tb},0.17)`);
+      glow(w * 0.95, h * 0.98, w * 1.1, 'rgba(25,230,255,0.10)');
+      glow(w * 0.5, h * 0.5, w * 0.9, 'rgba(70,60,200,0.08)');
     }
     const v = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
-    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)');
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.45)');
     g.fillStyle = v; g.fillRect(0, 0, w, h);
     this.bg = c;
   }

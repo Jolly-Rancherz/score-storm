@@ -7,9 +7,9 @@ export class Haptics {
     if (!hapticsSupported || !this.store.settings.haptics) return;
     try { navigator.vibrate(pattern); } catch (e) { /* ignore */ }
   }
-  collect() { this.buzz(8); }
+  graze(grade) { this.buzz(grade === 'perfect' ? [12, 30, 12] : 8); }
+  tier() { this.buzz([14, 30, 14, 30, 40]); }
   land(power) { this.buzz(power > 0.8 ? 18 : 10); }
-  near() { this.buzz([10, 40, 10]); }
   death() { this.buzz([40, 40, 90]); }
   best() { this.buzz([20, 40, 20, 40, 70]); }
 }

@@ -72,31 +72,34 @@ export class Sound {
   }
 
   // ---- effects ----
-  collect(chain, hot) {
+  /** A graze rings a pentatonic note that climbs with the multiplier; perfect adds a sparkle on top. */
+  graze(grade, mult) {
     if (!this.live) return;
-    const idx = Math.min(chain - 1, 14);
+    const idx = Math.min(mult - 1, 9);
     const semi = PENTA[idx % 5] + 12 * Math.floor(idx / 5);
-    const f = noteHz(semi + 12);
-    this.tone('triangle', f, f * 1.01, 0.16, 0.34);
-    this.tone('sine', f * 2, f * 2, 0.22, 0.14, 0.01);
-    if (hot) { this.tone('square', f * 1.5, f * 3, 0.22, 0.12); this.tone('sine', f * 3, f * 3, 0.3, 0.12, 0.05); }
+    const f = noteHz(semi + 12 + (grade === 'perfect' ? 12 : 0));
+    this.tone('triangle', f, f * 1.005, 0.18, 0.36);
+    this.tone('sine', f * 2, f * 2, 0.24, 0.16, 0.01);
+    this.burst(2000, 6000, 3, 0.1, 0.18, 'bandpass');
+    if (grade === 'perfect') { this.tone('sine', f * 3, f * 3, 0.32, 0.16, 0.06); this.tone('sine', f * 4, f * 4, 0.4, 0.1, 0.12); }
+  }
+  multUp(mult) {
+    if (!this.live) return;
+    const s0 = PENTA[(mult - 1) % 5] + 12 * Math.floor((mult - 1) / 5);
+    [0, 7].forEach((s, i) => this.tone('square', noteHz(s0 + s + 24), noteHz(s0 + s + 24), 0.09, 0.07, 0.03 + i * 0.05));
+  }
+  multDrop() { if (this.live) this.tone('sine', 330, 170, 0.22, 0.18); }
+  crack() { if (this.live) { this.burst(1800, 300, 1.2, 0.16, 0.3, 'bandpass'); this.tone('triangle', 240, 110, 0.14, 0.12); } }
+  tier() {
+    if (!this.live) return;
+    [0, 4, 7, 11, 16].forEach((s, i) => { this.tone('sawtooth', noteHz(s + 7), noteHz(s + 7), 0.3, 0.1, i * 0.07); this.tone('triangle', noteHz(s + 19), noteHz(s + 19), 0.34, 0.2, i * 0.07); });
+    this.burst(300, 4000, 1, 0.5, 0.4, 'bandpass');
   }
   land(power) {
     if (!this.live) return;
     const p = 0.55 + 0.45 * Math.min(1, power);
     this.tone('sine', 120, 38, 0.28, 0.55 * p);
     this.burst(900, 90, 0.7, 0.2, 0.5 * p);
-  }
-  near() {
-    if (!this.live) return;
-    this.burst(500, 3200, 4, 0.34, 0.5, 'bandpass');
-    this.tone('sine', 900, 300, 0.3, 0.12);
-  }
-  warn() {
-    if (!this.live) return;
-    this.tone('square', 88, 88, 0.14, 0.2);
-    this.tone('square', 88, 88, 0.14, 0.2, 0.2);
-    this.tone('sawtooth', 176, 352, 0.3, 0.08, 0.4);
   }
   milestone() {
     if (!this.live) return;
@@ -128,7 +131,7 @@ export class Sound {
     this.musicTimer = setInterval(() => this.schedule(), 60);
   }
   stopMusic() { if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; } }
-  setIntensity(score) { this.intensity = score >= 40 ? 2 : score >= 12 ? 1 : 0; }
+  setIntensity(tier) { this.intensity = tier >= 3 ? 2 : tier >= 2 ? 1 : 0; }
   schedule() {
     const c = this.ctx;
     if (!c || c.state !== 'running') return;

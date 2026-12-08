@@ -1,0 +1,22 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/workspace/cookbook/tools/');
+const { webkit } = require('playwright');
+import { serve } from '../tools/serve.mjs';
+const srv = await serve(8125);
+const b = await webkit.launch();
+const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errs = [];
+page.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+await page.goto('http://localhost:8125/', { waitUntil: 'load' });
+await page.evaluate(() => __ss.menu.skip());
+await page.waitForTimeout(200);
+await page.click('#btnPlay', { force: true });
+for (let i = 0; i < 8; i++) { await page.waitForTimeout(500); }
+await page.screenshot({ path: 'tests/out/q1.png' });
+await page.waitForTimeout(2500);
+await page.screenshot({ path: 'tests/out/q2.png' });
+console.log(await page.evaluate(() => ({ s: __ss.play.game.state, sc: __ss.play.game.score, t: __ss.play.game.time })));
+console.log('errors', JSON.stringify(errs));
+await b.close(); srv.close();

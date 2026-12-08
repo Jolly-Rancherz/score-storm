@@ -118,29 +118,36 @@ export function blit(ctx, s, x, y, w, h) {
   ctx.drawImage(s.c, x - s.pad, y - s.pad, w + s.pad * 2, h + s.pad * 2);
 }
 
-/** A falling block: dark glass panel, neon border, lit digit. */
-export function blockSprite(ch, w, h, pal, dpr) {
-  return sprite(`blk|${ch}|${w}|${h}|${pal.threat}|${pal.solid}`, w, h, dpr, 22, (g) => {
-    const r = Math.min(w, h) * 0.2;
-    const rr = (x, y, ww, hh, rad) => { g.beginPath(); g.roundRect(x, y, ww, hh, rad); };
-    // outer glow
-    g.save();
-    g.shadowColor = pal.threat; g.shadowBlur = 18;
-    rr(1.5, 1.5, w - 3, h - 3, r); g.fillStyle = pal.solid ? pal.threat : '#120A24'; g.fill();
-    g.restore();
-    rr(1.5, 1.5, w - 3, h - 3, r);
-    g.fillStyle = pal.solid ? pal.threat : '#120A24'; g.fill();
-    if (!pal.solid) { // faint inner gradient
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16), t = amt < 0 ? 0 : 255, k = Math.abs(amt);
+  const c = (v) => Math.round(v + (t - v) * k);
+  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
+}
+/** A falling gem: chunky, glossy and softly lit, with the score digit that broke off the counter on its face. */
+export function gemSprite(ch, w, h, col, pal, dpr) {
+  return sprite(`gem|${ch}|${Math.round(w)}|${Math.round(h)}|${col}|${pal.solid}`, w, h, dpr, 18, (g) => {
+    const r = Math.min(w, h) * 0.3;
+    const body = (i = 2) => { g.beginPath(); g.roundRect(i, i, w - 2 * i, h - 2 * i, r); };
+    if (!pal.solid) { g.save(); g.shadowColor = col; g.shadowBlur = 14; body(); g.fillStyle = col; g.fill(); g.restore(); }
+    if (pal.solid) { body(); g.fillStyle = col; g.fill(); }
+    else {
       const gr = g.createLinearGradient(0, 0, 0, h);
-      gr.addColorStop(0, 'rgba(255,46,147,0.22)'); gr.addColorStop(1, 'rgba(255,46,147,0.04)');
-      rr(1.5, 1.5, w - 3, h - 3, r); g.fillStyle = gr; g.fill();
+      gr.addColorStop(0, shade(col, 0.32)); gr.addColorStop(0.5, col); gr.addColorStop(1, shade(col, -0.5));
+      body(); g.fillStyle = gr; g.fill();
+      g.save(); body(); g.clip();
+      const hl = g.createRadialGradient(w * 0.3, h * 0.2, 0, w * 0.3, h * 0.2, w * 0.6);
+      hl.addColorStop(0, 'rgba(255,255,255,0.7)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = hl; g.fillRect(0, 0, w, h);
+      g.beginPath(); g.ellipse(w / 2, h * 0.17, w * 0.34, h * 0.09, 0, 0, Math.PI * 2); g.fillStyle = 'rgba(255,255,255,0.3)'; g.fill();
+      const rim = g.createLinearGradient(0, h * 0.6, 0, h);
+      rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(1, 'rgba(0,0,0,0.3)');
+      g.fillStyle = rim; g.fillRect(0, 0, w, h);
+      g.restore();
     }
-    g.lineWidth = pal.solid ? 3 : 2.5; g.strokeStyle = pal.solid ? '#ffffff' : pal.threat;
-    rr(1.5, 1.5, w - 3, h - 3, r); g.stroke();
-    const dw = w * 0.5, dh = h * 0.62;
-    drawGlyph(g, ch, (w - dw) / 2 - dh * 0.05, (h - dh) / 2, dw, dh, {
-      color: pal.solid ? pal.bg : pal.threat, core: pal.solid ? pal.bg : '#ffffff', glow: pal.solid ? 0 : 1, thick: dw * 0.2, skew: 0.1,
-    });
+    g.lineWidth = pal.solid ? 3 : 2.2; g.strokeStyle = pal.solid ? '#ffffff' : shade(col, 0.6); body(); g.stroke();
+    const dw = w * 0.46, dh = h * 0.56, ox = (w - dw) / 2, oy = (h - dh) / 2 + h * 0.015;
+    if (!pal.solid) drawGlyph(g, ch, ox, oy + 2.5, dw, dh, { color: 'rgba(40,0,30,0.45)', core: 'rgba(40,0,30,0.45)', glow: 0, thick: dw * 0.22 });
+    drawGlyph(g, ch, ox, oy, dw, dh, { color: pal.solid ? pal.bg : '#ffffff', core: pal.solid ? pal.bg : '#ffffff', glow: 0, thick: dw * 0.22 });
   });
 }
 

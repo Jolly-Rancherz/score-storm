@@ -1,7 +1,7 @@
 {
   "name": "Score Storm",
   "short_name": "Score Storm",
-  "description": "Your score is the enemy. Grab sparks, dodge the numbers.",
+  "description": "Your score attacks you. Slip through the gap, graze the gems, climb the levels.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

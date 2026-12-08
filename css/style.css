@@ -71,6 +71,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--yellow); ou
 .res-head.good { color: var(--cyan); text-shadow: 0 0 20px color-mix(in srgb, var(--cyan) 70%, transparent); }
 @keyframes pop { 0% { transform: scale(.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
 .res-msg { font-size: 1.05rem; font-weight: 800; margin: 6px 0 10px; color: var(--text); }
+.res-sub { font-size: .8rem; font-weight: 800; color: var(--muted); margin: -6px 0 10px; }
+.res-hl { display: flex; justify-content: center; gap: 18px; margin: 12px 0 4px; }
+.res-hl div { display: flex; flex-direction: column; align-items: center; min-width: 64px; }
+.res-hl b { font-size: 1.15rem; font-weight: 900; color: var(--yellow); font-variant-numeric: tabular-nums; }
+.res-hl span { font-size: .62rem; font-weight: 800; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.res-next { font-size: .76rem; font-weight: 800; color: var(--cyan); margin-top: 8px; }
 .res-score { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
 .res-score span, .res-best span { font-size: .7rem; font-weight: 900; letter-spacing: .18em; color: var(--muted); }
 .res-score b { font-size: 3.4rem; line-height: 1; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 0 22px color-mix(in srgb, var(--cyan) 60%, transparent); }
