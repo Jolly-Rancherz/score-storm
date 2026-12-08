@@ -101,6 +101,8 @@ export class Sound {
     this.tone('triangle', 200, 80, 0.2, 0.22);
   }
   hop() { if (this.pack && playPack(this, this.pack, 'hop')) return; if (this.live) { this.tone('sine', 380, 620, 0.09, 0.12); this.burst(900, 2400, 1, 0.06, 0.06, 'bandpass'); } }
+  /** The hold is fully charged: a short rising blip. */
+  charged() { if (this.live) this.tone('sine', 700, 1100, 0.06, 0.1); }
   /** A plain wall bounce: a soft rubbery boop that gets a little deeper with each shell. */
   bounce(shells = 0) { if (this.pack && playPack(this, this.pack, 'bounce')) return; if (this.live) { const f = 300 - shells * 40; this.tone('sine', f * 1.5, f, 0.1, 0.22); this.burst(600, 200, 0.8, 0.06, 0.12); } }
   /** Glow bit: a bright two-note chime; the higher the shell count, the higher the chime. */

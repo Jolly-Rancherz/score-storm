@@ -63,7 +63,7 @@ function goPlay(daily) {
 function pauseGame() {
   const p = app.play;
   if (app.scene !== 'play' || !p.game || p.game.state !== 'play' || p.paused) return;
-  p.paused = true; p.pointers.clear(); p.primary = null; p.keys.left = p.keys.right = false;
+  p.paused = true; p.pointers.clear(); p.primary = null; p.holder = null; p.game && p.game.cancelCharge(); p.keys.left = p.keys.right = false;
   app.sound.setMusicScene('pause');
   app.ui.showPause();
 }

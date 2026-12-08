@@ -48,7 +48,7 @@ export class PlayScene {
     this.trail = []; this.squash = 0; this.grow = 0; this.crackFx = null;
     view.setTier(1);
     this.pointers.clear(); this.primary = null; this.deadPointers.clear();
-    this.hintOn = true; this.tutHop = false; this.tutBit = false; this.freeze = 0; this.deathMark = null;
+    this.holder = null; this.hintOn = true; this.tutHop = false; this.tutBit = false; this.freeze = 0; this.deathMark = null;
     this.app.sound.setIntensity(1);
   }
   /** The ball sits a little above the middle so you can see the walls coming up. */
@@ -71,19 +71,23 @@ export class PlayScene {
     }
     this.pointers.set(e.pointerId, {});
     if (this.primary === null) this.primary = e.pointerId;
-    g.tap();
+    // a second thumb landing while the first is still holding lets the first jump go, then starts its own charge
+    if (g.charging) g.release();
+    g.press(); this.holder = e.pointerId;
   }
   onPointerMove() {}
   onPointerUp(e) {
+    if (this.holder === e.pointerId) { this.holder = null; this.game && this.game.release(); }
     this.pointers.delete(e.pointerId);
     this.deadPointers.delete(e.pointerId);
     if (this.primary === e.pointerId) this.primary = this.pointers.size ? this.pointers.keys().next().value : null;
   }
   onKey(e, down) {
     const k = e.key, g = this.game;
-    if (!down || !g) return;
+    if (!g) return;
     if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W' || k === 'Enter') {
-      if (g.state === 'dead') this.restart(); else if (!this.paused) g.tap();
+      if (!down) { g.release(); return; }
+      if (g.state === 'dead') this.restart(); else if (!this.paused) g.press();
       e.preventDefault && e.preventDefault();
     }
   }
@@ -105,6 +109,7 @@ export class PlayScene {
     this.multPulse = Math.max(0, this.multPulse - dt * 3);
     this.squash = Math.max(0, this.squash - dt * 7);
     this.hopT = Math.max(0, (this.hopT || 0) - dt * 4.5);
+    this.ringPop = Math.max(0, (this.ringPop || 0) - dt * 5);
     this.grow = Math.max(0, this.grow - dt * 3);
     this.phase += dt;
     this.updateSetFx(dt);
@@ -126,9 +131,10 @@ export class PlayScene {
     for (const e of events) {
       switch (e.type) {
         case 'hop':
-          this.hopT = 1; this.tutHop = true;
-          fx.dots(e.x, e.y + rOf(g.shells) * 0.9, pal.player, 7, 90, 0.35, 5, 40);
-          sound.hop(); break;
+          this.hopT = 0.5 + 0.9 * (e.power || 0); this.tutHop = true; this.tutHold = this.tutHold || e.power > 0.5;
+          fx.dots(e.x, e.y + rOf(g.shells) * 0.9, pal.player, 7 + Math.round(8 * (e.power || 0)), 90 + 90 * (e.power || 0), 0.35, 5, 40);
+          sound.hop(e.power || 0); break;
+        case 'charged': haptics.buzz(8); sound.charged && sound.charged(); this.ringPop = 1; break;
         case 'bounce': {
           this.squash = 1; this.squashSide = e.side;
           if (!e.grade) { fx.dots(e.x + e.side * -6, e.y, pal.player, 7, 140, 0.35, 5, 80); sound.bounce(g.ball.shells); }
@@ -487,8 +493,8 @@ export class PlayScene {
     }
     const blink = g.inv > 0 && g.inv < T.inv && Math.floor(g.inv * 14) % 2 === 0;
     ctx.save(); ctx.translate(b.x, b.y);
-    const sq = this.squash * 0.18, st = (this.hopT || 0) * 0.2;   // wall squash (wide) and hop stretch (tall)
-    ctx.scale(1 - sq + st * 0.5, 1 + sq * 0.6 + st);
+    const ch = g.charge, sq = this.squash * 0.18, st = (this.hopT || 0) * 0.2;   // wall squash (wide), hop stretch (tall) and charge squash (a coiled spring)
+    ctx.scale(1 - sq + st * 0.5 + ch * 0.16, 1 + sq * 0.6 + st - ch * 0.22);
     if (blink) ctx.globalAlpha = 0.35;
     // see-through glass shells, outermost first
     const wob = this.grow > 0 ? 1 + 0.22 * this.grow * Math.sin(this.grow * 9) : 1;
@@ -506,6 +512,14 @@ export class PlayScene {
     }
     blit(ctx, this.coreSprite(pal), -T.r0, -T.r0, T.r0 * 2, T.r0 * 2);
     ctx.restore();
+    // charge ring: fills as the hold builds, and pops when it is full
+    if (g.charging && g.held > T.tapT * 0.6) {
+      const f = g.charge, full = f >= 1;
+      ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = full ? pal.spark : pal.player; ctx.lineWidth = 3 + 2 * this.ringPop;
+      ctx.globalAlpha = full ? 0.95 : 0.35 + 0.5 * f;
+      ctx.beginPath(); ctx.arc(b.x, b.y, r + 8 + 3 * this.ringPop, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, f)); ctx.stroke();
+      ctx.restore();
+    }
     // PERFECT run pips (●●○): three in a row grow a shell
     if (g.perfRun > 0) {
       ctx.save(); ctx.fillStyle = pal.spark; ctx.strokeStyle = pal.spark; ctx.lineWidth = 1.5;
@@ -584,7 +598,7 @@ export class PlayScene {
           ctx.strokeStyle = pal.player; ctx.globalAlpha = 0.35 + 0.4 * pulse; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.arc(W / 2, y + 44, 20 + 8 * pulse, 0, 6.3); ctx.stroke();
           ctx.globalAlpha = 0.95; ctx.font = `900 18px ${FONT}`; ctx.fillStyle = pal.text;
-          ctx.fillText('TAP ANYWHERE TO HOP', W / 2, y);
+          ctx.fillText('TAP TO HOP · HOLD TO JUMP HIGHER', W / 2, y);
         } else {
           ctx.globalAlpha = 0.9; ctx.font = `900 16px ${FONT}`; ctx.fillStyle = pal.spark;
           ctx.fillText('GRAB GLOW BITS FOR A SHELL', W / 2, y);

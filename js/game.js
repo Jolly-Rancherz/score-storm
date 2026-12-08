@@ -88,7 +88,7 @@ export function breatherAt(score) {
   const len = Math.min(BREATHER.maxPts, (tierStart(t + 1) - tierStart(t)) * BREATHER.frac), x = (score - tierStart(t)) / len;
   return x < 1 ? BREATHER.dip * (1 - x) * (1 - x) : 0;
 }
-const FEATURE_TEXT = { 2: 'Glow bits by the spikes', 3: 'Faster fall', 4: 'Spiky blocks', 5: 'Sliding spikes', 6: 'Narrow safe spots' };
+const FEATURE_TEXT = { 2: 'Glow bits by the spikes', 3: 'Faster fall', 4: 'Spiky blocks', 6: 'Sliding spikes' };
 export function tierNote(tier) { return FEATURE_TEXT[tier] || 'Faster and tighter'; }
 
 export function resultMessage(r) {

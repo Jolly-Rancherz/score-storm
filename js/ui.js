@@ -81,7 +81,7 @@ export class UI {
     e.hBest.textContent = st.best;
     const days = st.daysAway();
     let w = '';
-    if (st.runs === 0) w = 'Tap to hop. Bounce between the spikes. Grab glow bits for shells.';
+    if (st.runs === 0) w = 'Tap to hop, hold to jump higher. Bounce between the spikes. Grab glow bits for shells.';
     else if (days >= 2) w = `Welcome back! Your best is ${st.best}. Jump right in.`;
     else if (st.best > 0 && st.lastScore !== null && st.lastScore >= st.best) w = 'That was your best. Can you beat it?';
     e.welcome.textContent = w;
@@ -487,7 +487,7 @@ export class UI {
     };
     const note = (text, cls = '') => { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = `<div class="note ${cls}">${text}</div>`; return d; };
 
-    group('How to play', [note('Your ball bounces between two spiked walls on its own. <b>Tap</b> to hop, so it hits the wall higher up, and aim for the safe spots. One spike ends the run, unless you wear a <b>shell</b>: grab yellow <b>glow bits</b> (or land 3 PERFECT bounces in a row) to grow one, up to 3. Each shell takes one hit, but makes the ball bigger. Points come from getting past spikes and blocks, from bouncing right next to a spike (CLOSE and PERFECT, which start a combo) and from glow bits. Hopping in place or climbing back up scores nothing.')]);
+    group('How to play', [note('Your ball bounces between two spiked walls on its own. <b>Tap</b> to hop, or <b>hold</b> (about half a second) and let go for a bigger jump, so it hits the wall where you want, and aim for the safe spots. One spike ends the run, unless you wear a <b>shell</b>: grab yellow <b>glow bits</b> (or land 3 PERFECT bounces in a row) to grow one, up to 3. Each shell takes one hit, but makes the ball bigger. Points come from getting past spikes and blocks, from bouncing right next to a spike (CLOSE and PERFECT, which start a combo) and from glow bits. Hopping in place or climbing back up scores nothing.')]);
     group('Controls', [
       toggle('leftHanded', 'Left-handed layout', 'Moves the pause and menu buttons to the right corner, away from a left thumb.'),
     ]);

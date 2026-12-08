@@ -1,5 +1,5 @@
 // Pure-logic tests (no browser). Usage: node tests/unit.mjs
-import { Game, tierOf, tierStart, tierParams, T, WL, WR, rOf, advance, resultMessage, MILESTONES, CORRIDOR, endClear } from '../js/game.js';
+import { Game, tierOf, tierStart, tierParams, levelParams, levelAt, breatherAt, chargeOf, hopSpeed, T, WL, WR, rOf, advance, resultMessage, MILESTONES, CORRIDOR, endClear } from '../js/game.js';
 import { Store, dateKey, seedFromKey } from '../js/storage.js';
 import { BADGES, newlyUnlocked, nextBadge } from '../js/achievements.js';
 import { playRun } from '../tools/bot.mjs';
@@ -27,8 +27,8 @@ for (let t = 2; t <= 60; t++) {
   ok(p.gmin >= 2 * rOf(T.maxShells) + 30 && p.vt <= 400 && p.vx <= 330, `level ${t} keeps a safe spot that fits the biggest ball`);
   prev = p;
 }
-ok(tierParams(4).blockP > 0 && tierParams(3).blockP === 0, 'spiky blocks start at level 4');
-ok(tierParams(5).moveP > 0 && tierParams(4).moveP === 0, 'sliding spikes start at level 5');
+ok(tierParams(4).blockP === 0 && tierParams(5).blockP > 0 && tierParams(8).blockP > tierParams(5).blockP, 'spiky blocks fade in from level 4');
+ok(tierParams(5).moveP === 0 && tierParams(7).moveP > 0 && tierParams(10).moveP > tierParams(7).moveP, 'sliding spikes fade in from level 5.5');
 ok(tierParams(2).nearBits > tierParams(1).nearBits, 'level 2 tucks more glow bits beside spikes');
 
 // ---- fairness by construction --------------------------------------------------------------------
@@ -124,6 +124,54 @@ function bounceAt(d, setup) {
 { // controls
   const g = new Game({ H: 780, seed: 6 }); g.tap(); let ev = g.drain();
   ok(g.ball.vy === -T.hop && ev.some((e) => e.type === 'hop'), 'a tap is a hop');
+}
+
+
+// ---- 0.7: a continuous difficulty curve with a breather after every level-up -------------------------------------
+{
+  const keys = ['vx', 'vt', 'gmin', 'smin', 'pSpike', 'blockP', 'moveP', 'nearBits'];
+  const perLevel = { vx: 10, vt: 18, gmin: 10, smin: 14, pSpike: 0.06, blockP: 0.16, moveP: 0.14, nearBits: 0.08 };   // the biggest change allowed over one whole level
+  let worstStep = 0;
+  for (let L = 1; L < 60; L += 0.01) {
+    const a = levelParams(L), b = levelParams(L + 0.01);
+    for (const k of keys) { const rel = Math.abs(b[k] - a[k]) / perLevel[k]; worstStep = Math.max(worstStep, rel); }
+  }
+  ok(worstStep <= 0.01 * 1.0001 + 1e-9, `no value ever moves faster than the per-level limit (worst ${(worstStep * 100).toFixed(2)}% of it per 0.01 level)`);
+  let jump = 0;
+  for (let t = 2; t < 60; t++) for (const k of keys) jump = Math.max(jump, Math.abs(levelParams(t)[k] - levelParams(t - 1e-6)[k]) / perLevel[k]);
+  ok(jump < 1e-3, 'nothing steps at a level boundary: the curve is continuous');
+  let slower = 0; for (let L = 1; L < 60; L += 0.05) { const a = levelParams(L), b = levelParams(L + 0.05); if (b.vx < a.vx || b.vt < a.vt || b.gmin > a.gmin || b.smin < a.smin || b.pSpike < a.pSpike) slower++; }
+  ok(slower === 0, 'the curve (without the breather) never gets easier');
+  ok(Math.abs(levelAt(0) - 1) < 1e-9 && Math.abs(levelAt(tierStart(5)) - 5) < 1e-9 && Math.abs(levelAt(tierStart(5) + (tierStart(6) - tierStart(5)) / 2) - 5.5) < 1e-9, 'fractional level follows the score');
+  // the breather: right after a level starts the shaft is easier than just before it, and it fades out within a few points
+  for (let t = 2; t <= 12; t++) {
+    const s0 = tierStart(t), before = levelParams(levelAt(s0 - 1), breatherAt(s0 - 1)), after = levelParams(levelAt(s0), breatherAt(s0));
+    ok(breatherAt(s0) > 0.3 && breatherAt(s0 + 9) === 0 && breatherAt(s0 + 1) < breatherAt(s0), `level ${t}: the breather starts strong and fades out`);
+    ok(after.pSpike < before.pSpike || after.gmin > before.gmin || after.smin < before.smin, `level ${t}: the shaft is easier right after the level-up than just before`);
+  }
+  ok(breatherAt(0) === 0 && breatherAt(5) === 0, 'no breather in level 1');
+  // the extremes stay bounded and survivable for any level
+  for (const L of [10, 30, 100, 1000]) { const p = levelParams(L); ok(p.vx <= 330 && p.vt <= 400 && p.gmin >= 84 && p.smin <= 200 && p.pSpike <= 0.97, `level ${L} stays inside the survivable bounds`); }
+}
+// ---- 0.7: hold to charge ----------------------------------------------------------------------------------------
+{
+  const clean = () => { const g = new Game({ H: 780, seed: 9 }); g.time = 5; return g; };
+  const hold = (secs) => { const g = clean(); g.press(); for (let i = 0; i < Math.round(secs * 120); i++) g.step(1 / 120); const ch = g.charge; g.ball.vy = 0; g.release(); return { vy: g.ball.vy, ch, g }; };
+  const tap = clean(); tap.press(); tap.release();
+  ok(tap.ball.vy === -T.hop, `a quick press-and-release is the small hop (${tap.ball.vy})`);
+  ok(hold(0.05).vy === -T.hop, 'a press shorter than the tap window is still a plain hop');
+  const half = hold((T.tapT + T.chargeT) / 2), full = hold(T.chargeT + 0.02), long = hold(3);
+  ok(Math.abs(half.vy + (T.hop + T.hopMax) / 2) < 6, `a half-length hold gives a middling jump (${half.vy.toFixed(0)})`);
+  ok(full.vy === -T.hopMax && long.vy === -T.hopMax, 'a full hold gives the biggest jump, and holding longer is capped');
+  ok(T.hopMax >= T.hop * 1.5 && T.chargeT >= 0.35 && T.chargeT <= 0.45, 'full charge takes about 0.4 s and is a clearly bigger jump');
+  const rise = (v) => v * v / (2 * T.g);
+  ok(rise(T.hopMax) > rise(T.hop) * 2, `a full jump climbs more than twice as high as a tap (${rise(T.hop).toFixed(0)} vs ${rise(T.hopMax).toFixed(0)} units)`);
+  ok(chargeOf(0) === 0 && chargeOf(T.tapT) === 0 && chargeOf(T.chargeT) === 1 && chargeOf(9) === 1, 'charge goes from 0 to 1 and stops there');
+  { const g = clean(); g.press(); const seen = []; for (let i = 0; i < 200; i++) { g.step(1 / 120); for (const e of g.drain()) seen.push(e.type); } ok(seen.filter((x) => x === 'charged').length === 1, 'the "fully charged" cue fires exactly once per hold'); g.release(); }
+  { const g = clean(); g.press(); g.step(0.2); g.cancelCharge(); g.release(); ok(g.ball.vy === 120 || g.ball.vy > 0, 'cancelling a charge (pause) never makes a jump'); }
+  { const g = clean(); g.tap(0); g.step(1 / 60); g.tap(1); ok(g.ball.vy > -T.hopMax * 0.8 && g.ball.vy < -T.hop, `a full jump right after another jump is weakened by the anti-mash rule (${g.ball.vy.toFixed(0)})`); }
+  ok(hopSpeed(1, 0) < hopSpeed(1, 1) && hopSpeed(1, 0) > 0.55 * T.hopMax, 'anti-mash scales a full jump too');
+  // a held jump can never be used to farm score: the spam test "charge" (in the exploit block below) earns nothing
 }
 
 // ---- messages and milestones ----------------------------------------------------------------
