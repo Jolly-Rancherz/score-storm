@@ -93,7 +93,7 @@ export class PlayScene {
     const g = this.game;
     if (!g || this.paused) return;
     const dt = Math.min(dtReal, 0.1);
-    if (this.auto && g.state === 'play' && this.auto.next(g, dt)) g.tap();   // tests and previews plug a bot in here
+    const a = this.auto && g.state === 'play' && this.auto.next(g, dt); if (a) g.tap(a.c);   // tests and previews plug a bot in here
     if (this.freeze > 0) this.freeze -= dt; else g.update(dt);   // hit-stop: a crack freezes the world for a beat
     this.handle(g.drain());
     const dead = g.state === 'dead';

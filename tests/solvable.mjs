@@ -1,4 +1,4 @@
-// Survivability proof (0.6): a ghost run with the BIGGEST ball (3 shells) is played by a perfect-play bot (no reaction
+// Survivability proof (0.7): a ghost run with the BIGGEST ball (3 shells) is played by a perfect-play bot (no reaction
 // delay, no mistakes, 2 s look-ahead, many plans). Hits never kill the ghost; every touch of a hazard is counted.
 // Every layout must be passable, so the count has to stay zero all the way past score 1000 and at extreme levels.
 import { Game, T, tierStart, tierOf } from '../js/game.js';
@@ -14,7 +14,7 @@ export function ghost({ seed, startTier = 1, minScore = 0, maxTime = 600, beam, 
   const dt = 1 / 60;
   while (g.time < maxTime && (g.score - tierStart(startTier) < minScore)) {
     g.ball.shells = T.maxShells;
-    if (bot.next(g)) g.tap();
+    const a = bot.next(g); if (a) g.tap(a.c);
     g.update(dt); g.drain();
   }
   return { hits, first, score: g.score, tier: g.tier, time: g.time, noPath: bot.dead };

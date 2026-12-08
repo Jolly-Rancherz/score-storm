@@ -1,7 +1,8 @@
 // Shellfall 0.4 "Shell Bounce": pure game simulation (no DOM, canvas or audio) so bots can play it in Node.
 //
 // A glowing ball falls down a shaft between two spiked walls, bouncing from wall to wall on its own. One tap
-// is a small hop, which lets you choose where on the wall you bounce. You start with no spare lives: glow bits
+// is a small hop and a long hold (0.7: it charges while your thumb is down, and the jump fires on release) is a big
+// jump, which lets you choose where on the wall you bounce. You start with no spare lives: glow bits
 // (and 3 PERFECT bounces in a row) wrap a see-through shell around the ball. Each shell saves you from one
 // spike, but it also makes the ball bigger, so every spike is closer. Levels (stepped by score) add speed,
 // more and longer spikes, spiky blocks in the middle and spikes that slide along the wall.
@@ -12,7 +13,8 @@ export const WL = 26, WR = 334;            // inner edges of the two walls
 export const T = {
   r0: 11, shellR: 5, maxShells: 3,         // ball radius grows by shellR per shell
   spikeD: 15, hitD: 10, spikeTrim: 3,      // drawn spike depth, collision depth, forgiving trim at each end
-  g: 1150, hop: 330,                       // gravity and hop speed
+  g: 1150, hop: 300, hopMax: 520,          // gravity; hop speed of a quick tap and of a fully charged hold
+  tapT: 0.09, chargeT: 0.4,                // a press shorter than tapT is a plain tap; the charge is full after chargeT seconds
   perfectC: 9, closeC: 22,                 // bounce grades: gap between ball and the nearest spike, world units
   inv: 0.8, growInv: 0.25,                 // safety blink after a crack, and a tiny grace when the ball grows
   playerFrac: 0.36,                        // where the ball sits on screen
@@ -24,6 +26,10 @@ export const T = {
   hazardPts: 1,                            // points for each spike strip or block you get past (each counts once, ever)
   mashGap: 0.2, mashHop: 0.6,              // taps closer together than this give a weaker hop, so mashing is never the best plan
 };
+/** How charged a hold is, 0 (a tap) to 1 (full), after `held` seconds. */
+export const chargeOf = (held) => Math.max(0, Math.min(1, (held - T.tapT) / (T.chargeT - T.tapT)));
+/** Upward speed of a jump: charge c (0..1), `gap` seconds after the previous jump (rapid jumps are weaker, so mashing is never best). */
+export const hopSpeed = (c, gap) => (T.hop + (T.hopMax - T.hop) * c) * (gap < T.mashGap ? T.mashHop + (1 - T.mashHop) * Math.max(0, gap) / T.mashGap : 1);
 export const rOf = (shells) => T.r0 + T.shellR * shells;
 /** Vertical clearance between the ball centre and a spike strip's end when the ball is flush with the wall. */
 export function endClear(r) { const horiz = Math.max(0, r - T.hitD); return Math.sqrt(Math.max(0, r * r - horiz * horiz)); }
@@ -35,29 +41,52 @@ export const GRADES = [
 export const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000];
 
 // ---- levels ---------------------------------------------------------------------------------------
+// Levels are still stepped by score (the badge, the banner and the unlock feats count them), but difficulty is a
+// continuous function of a fractional level, so nothing jumps when a level starts: every value is interpolated between
+// the knots below, and the features (blocks, sliding spikes) fade in over a level and a half instead of switching on.
 const TIER_START = [0, 0, 10, 25, 50, 90, 140, 200];
 export function tierStart(tier) { return tier <= 7 ? TIER_START[tier] : 200 + 60 * (tier - 7); }
 export function tierOf(score) { let t = 1; while (score >= tierStart(t + 1)) t++; return t; }
-const VX = [0, 230, 240, 250, 258, 266, 274, 282];
-const VT = [0, 230, 245, 262, 276, 290, 304, 318];
-const GMIN = [0, 125, 115, 107, 100, 95, 90, 87];
-const SMIN = [0, 70, 80, 90, 100, 108, 116, 124];
-const PSPIKE = [0, 0.72, 0.78, 0.83, 0.87, 0.9, 0.92, 0.94];
-export function tierParams(tier) {
-  const t = Math.min(tier, 7), over = Math.max(0, tier - 7);
-  const gmin = Math.max(84, GMIN[t] - 1.5 * over);   // never below 84: a 3-shell ball (52 wide) always fits
-  const smin = Math.min(200, SMIN[t] + 9 * over);
+/** Fractional level for a score: 3.5 is halfway from the start of level 3 to the start of level 4. */
+export function levelAt(score) { const t = tierOf(score); return t + (score - tierStart(t)) / (tierStart(t + 1) - tierStart(t)); }
+//                level: 1    2    3    4    5    6    7    8
+const VX = [0, 236, 244, 252, 260, 267, 274, 281, 288];
+const VT = [0, 236, 252, 267, 281, 294, 306, 317, 327];
+const GMIN = [0, 120, 108, 100, 94, 90, 87, 85, 84];
+const SMIN = [0, 74, 86, 96, 106, 114, 121, 127, 133];
+const PSPIKE = [0, 0.76, 0.82, 0.86, 0.89, 0.915, 0.93, 0.945, 0.955];
+const knot = (K, L) => { const i = Math.min(K.length - 2, Math.floor(L)), f = L - i; return K[i] + (K[i + 1] - K[i]) * f; };
+const ramp = (L, from, to, top) => top * Math.max(0, Math.min(1, (L - from) / (to - from)));
+/**
+ * What the shaft asks of the player at fractional level L. `dip` (0..~0.5) is the breather: the density numbers are
+ * read from a slightly lower level for a moment right after a level starts; speeds never dip.
+ */
+export function levelParams(L, dip = 0) {
+  L = Math.max(1, L);
+  const D = Math.max(1, L - dip), over = Math.max(0, D - 8), speedOver = Math.max(0, L - 8);
+  const gmin = Math.max(84, knot(GMIN, Math.min(D, 8)));   // never below 84: a 3-shell ball (52 wide) always fits
+  const smin = Math.min(200, D <= 8 ? knot(SMIN, D) : SMIN[8] + 6 * over);
   return {
-    tier,
-    vx: Math.min(330, VX[t] + 8 * over),                 // sideways speed
-    vt: Math.min(400, VT[t] + 11 * over),                 // falling speed
+    tier: Math.floor(L),
+    vx: Math.min(330, L <= 8 ? knot(VX, L) : VX[8] + 7 * speedOver),     // sideways speed
+    vt: Math.min(400, L <= 8 ? knot(VT, L) : VT[8] + 9 * speedOver),     // falling speed
     gmin, gmax: gmin * 1.45,                              // spike-free stretch of wall (always fits a 3-shell ball)
     smin, smax: smin * 1.8 + 40,                           // length of a spike strip
-    pSpike: Math.min(0.97, PSPIKE[t] + 0.01 * over),
-    nearBits: Math.min(0.65, 0.3 + 0.07 * (tier - 1)),   // share of glow bits tucked right next to a spike
-    blockP: tier < 4 ? 0 : Math.min(0.75, 0.3 + 0.06 * (tier - 4)),
-    moveP: tier < 5 ? 0 : Math.min(0.5, 0.25 + 0.05 * (tier - 5)),
+    pSpike: Math.min(0.97, D <= 8 ? knot(PSPIKE, D) : PSPIKE[8] + 0.004 * over),
+    nearBits: Math.min(0.65, 0.3 + 0.07 * (D - 1)),      // share of glow bits tucked right next to a spike
+    blockP: Math.min(0.6, ramp(D, 3.5, 5, 0.3) + 0.045 * Math.max(0, D - 5)),
+    moveP: Math.min(0.5, ramp(D, 4.5, 6, 0.25) + 0.035 * Math.max(0, D - 6)),
   };
+}
+/** The shaft at the start of a level (no breather). */
+export function tierParams(tier) { return levelParams(tier); }
+/** The breather: for a few points after a level starts the shaft is eased by up to BREATHER levels, fading out smoothly. */
+export const BREATHER = { dip: 0.5, maxPts: 8, frac: 0.35 };
+export function breatherAt(score) {
+  const t = tierOf(score);
+  if (t < 2) return 0;
+  const len = Math.min(BREATHER.maxPts, (tierStart(t + 1) - tierStart(t)) * BREATHER.frac), x = (score - tierStart(t)) / len;
+  return x < 1 ? BREATHER.dip * (1 - x) * (1 - x) : 0;
 }
 const FEATURE_TEXT = { 2: 'Glow bits by the spikes', 3: 'Faster fall', 4: 'Spiky blocks', 5: 'Sliding spikes', 6: 'Narrow safe spots' };
 export function tierNote(tier) { return FEATURE_TEXT[tier] || 'Faster and tighter'; }
@@ -112,7 +141,7 @@ export class Game {
     if (seed !== undefined) this.seed = seed >>> 0;
     this.state = 'play';
     this.time = 0; this.realTime = 0; this.deadT = 0;
-    this.score = 0; this.tier = 1; this.combo = 0; this.bestMult = 1; this.perfRun = 0;
+    this.score = 0; this.tier = 1; this.lvl = 1; this.combo = 0; this.bestMult = 1; this.perfRun = 0;
     this.grazes = 0; this.perfects = 0; this.bounces = 0; this.bits = 0; this.shellsEarned = 0; this.cracks = 0; this.maxShells = 0;
     this.fullFrom = null; this.fullLevels = 0;   // levels cleared while carrying 3 shells, in a row (for collection unlocks)
     // single-run skill feats (0.6 collection unlocks)
@@ -122,7 +151,7 @@ export class Game {
     this.twoFrom = null; this.twoLevels = 0;               // levels cleared in a row while carrying 2+ shells
     this.events = [];
     this.ball = { x: W / 2, y: 0, vx: VX[1], vy: 120, shells: 0 };
-    this.inv = 0; this.lastTap = -9;
+    this.inv = 0; this.lastTap = -9; this.charging = false; this.held = 0; this.chargedFull = false;
     this.segs = { '-1': [], '1': [] }; this.genY = { '-1': T.safeStart, '1': T.safeStart + 140 };
     this.blocks = []; this.blockY = T.safeStart + 500;
     this.bitList = []; this.bitY = 0; this.bitN = 0; this.segN = 0; this.blockN = 0;
@@ -140,50 +169,75 @@ export class Game {
   }
   stream(kind, n) { return mulberry32(hash(this.seed, kind, n)); }
   get mult() { return 1 + Math.min(4, Math.floor(this.combo / 2)); }
-  get params() { return tierParams(this.tier); }
+  get params() { return levelParams(this.lvl); }
+  get charge() { return this.charging ? chargeOf(this.held) : 0; }
   get nextTierAt() { return tierStart(this.tier + 1); }
   get r() { return rOf(this.ball.shells); }
   get shells() { return this.ball.shells; }
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
 
-  /** The one control: a hop (default) or, as a setting, turning around in mid-air. */
-  tap() {
+  /**
+   * The one control. Put a thumb down (press) and the jump charges; lift it (release) and the ball jumps: a quick tap
+   * is a small hop, a hold of about 0.4 s is the biggest jump. tap(c) is an instant jump of charge c (0..1), which
+   * is what bots, tests and the old one-call API use.
+   */
+  press() {
+    if (this.state !== 'play' || this.charging) return;
+    this.charging = true; this.held = 0; this.chargedFull = false;
+  }
+  release() {
+    if (!this.charging) return;
+    const c = this.charge;
+    this.charging = false; this.held = 0;
+    if (this.state === 'play') this.tap(c);
+  }
+  cancelCharge() { this.charging = false; this.held = 0; }
+  tap(c = 0) {
     if (this.state !== 'play') return;
-    const b = this.ball, gap = this.time - this.lastTap;
-    b.vy = -T.hop * (gap < T.mashGap ? T.mashHop + (1 - T.mashHop) * Math.max(0, gap) / T.mashGap : 1);
+    const b = this.ball;
+    b.vy = -hopSpeed(c, this.time - this.lastTap);
     this.lastTap = this.time;
-    this.emit('hop', { x: b.x, y: b.y });
+    this.emit('hop', { x: b.x, y: b.y, power: c });
   }
 
   // ---- the shaft -------------------------------------------------------------------------------------
   generate() {
     const limit = this.ball.y + this.H * 1.4 + T.lookahead;   // far enough ahead that the passage check below only edits what is still off screen
-    const P = this.params;
+    // Everything is built to the difficulty of the moment the ball will REACH it: the score it will have by then is
+    // the score now plus one point for every hazard still ahead. That is also what places the breather exactly.
+    this.ahead = 0;
+    for (const side of [-1, 1]) for (const s of this.segs[side]) if (!s.counted) this.ahead++;
+    for (const k of this.blocks) if (!k.counted) this.ahead++;
+    const there = () => { const ps = this.score + this.ahead * T.hazardPts; return { ps, tier: tierOf(ps), P: levelParams(levelAt(ps), breatherAt(ps)) }; };
     for (const side of [-1, 1]) {
       const list = this.segs[side];
       while (this.genY[side] < limit) {
+        const { tier, P } = there();
         const r = this.stream(2 + (side > 0 ? 1 : 0), this.segN++);
         const gap = P.gmin + (P.gmax - P.gmin) * r();
         if (r() < P.pSpike) {
           const moving = P.moveP > 0 && r() < P.moveP, amp = moving ? 22 : 0;
           const y0 = this.genY[side] + gap + amp, len = P.smin + (P.smax - P.smin) * r();
-          list.push({ side, y0, y1: y0 + len, amp, rate: 1.4 + r() * 0.8, ph: r() * 6.28, tier: this.tier });
-          this.genY[side] = y0 + len + amp;
+          list.push({ side, y0, y1: y0 + len, amp, rate: 1.4 + r() * 0.8, ph: r() * 6.28, tier });
+          this.genY[side] = y0 + len + amp; this.ahead++;
         } else this.genY[side] += gap;
       }
     }
     // spiky blocks in the middle (level 4+), kept clear of each other
     while (this.blockY < limit) {
+      const { tier, P } = there();
       const r = this.stream(5, this.blockN++);
       if (P.blockP > 0 && r() < P.blockP) {
-        this.blocks.push({ x: 110 + r() * 140, y: this.blockY, ph: r() * 6.28, tier: this.tier });
+        this.ahead++;
+        this.blocks.push({ x: 110 + r() * 140, y: this.blockY, ph: r() * 6.28, tier });
         this.clearBand(this.blockY - T.blockClear, this.blockY + T.blockClear);   // a block always sits in an open pocket of the walls
       }
       this.blockY += 420 + r() * 260;
     }
     // glow bits: some on the open path, some tucked right next to a spike (the greedy choice)
     while (this.bitY < limit) {
+      const { ps, P } = there();
       const r = this.stream(6, this.bitN);
       let bit = null;
       if (r() < P.nearBits) {
@@ -197,7 +251,7 @@ export class Game {
       if (!bit) bit = { x: 70 + r() * 220, y: this.bitY + r() * 120, near: false };
       if (!this.blocks.some((k) => Math.hypot(k.x - bit.x, k.y - bit.y) < 70)) this.bitList.push({ id: this.bitN, ...bit, ph: r() * 6.28, taken: false });
       this.bitN++;
-      this.bitY += (620 + r() * 360) * Math.min(2.2, 1 + 0.1 * (this.tier - 1));   // shells get rarer as you climb
+      this.bitY += (620 + r() * 360) * Math.min(2.2, 1 + 0.1 * (levelAt(ps) - 1));   // shells get rarer as you climb
     }
     this.ensurePassages();
     const cut = this.camY - 400;
@@ -320,6 +374,10 @@ export class Game {
     const dt = dtReal * this.timeScale * this.speedMul;
     this.realTime += dtReal; this.time += dt;
     const P = this.params, b = this.ball;
+    if (this.charging) {
+      this.held += dt;
+      if (!this.chargedFull && this.held >= T.chargeT) { this.chargedFull = true; this.emit('charged', { x: b.x, y: b.y }); }
+    }
     const speed = Math.sign(b.vx) || 1; b.vx = speed * P.vx;
     const side = advance(b, dt, P);
     if (this.inv > 0) this.inv -= dt;
@@ -403,10 +461,10 @@ export class Game {
   }
 
   addScore(n) {
-    this.score += n;
+    const prev = this.params;
+    this.score += n; this.lvl = levelAt(this.score);
     this.emit('score', { score: this.score });
     while (tierOf(this.score) > this.tier) {
-      const prev = this.params;
       this.tier++;
       // cleared a level while holding 3 shells the whole time?
       if (this.fullFrom !== null && this.ball.shells >= T.maxShells) this.fullLevels = Math.max(this.fullLevels, this.tier - this.fullFrom);

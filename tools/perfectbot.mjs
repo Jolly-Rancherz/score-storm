@@ -1,10 +1,11 @@
 // A "perfect play" planner for the survivability proof. Every 0.2 s it searches thousands of tap sequences (a beam
-// search over the ball's physics, with taps allowed every 0.05 s and the anti-mash rule included) and keeps only the
+// search over the ball's physics, with a quick tap, a half charge or a full charge allowed every 0.05 s and the anti-mash rule included) and keeps only the
 // ones that never touch a hazard for `horizon` seconds with the biggest ball (3 shells). It then plays the first part.
 // If the track ever left no such path, the planner would be forced into a hit and the proof test would count it.
-import { T, advance, rOf } from '../js/game.js';
+import { T, advance, rOf, hopSpeed } from '../js/game.js';
 
-const FRAMES = 3, DT = 1 / 60;           // one decision every 3 frames
+const FRAMES = 3, DT = 1 / 60;
+const CHARGES = [null, 0, 0.5, 1];      // action 0 = wait; 1..3 = a jump of that charge           // one decision every 3 frames
 export class PerfectBot {
   constructor(o = {}) { this.pad = o.pad ?? 2; this.horizon = o.horizon ?? 1.8; this.beam = o.beam ?? 1500; this.replan = o.replan ?? 4; this.plan = []; this.k = 0; this.tick = 0; this.frame = 0; this.dead = 0; }
   /** Beam search; returns the best action list (0 = wait, 1 = tap) and whether it survives to the horizon. */
@@ -17,9 +18,9 @@ export class PerfectBot {
     for (let i = 0; i < ticks; i++) {
       const next = new Map();
       for (const s of layer) {
-        for (let a = 0; a < 2; a++) {
+        for (let a = 0; a < CHARGES.length; a++) {
           const n = { x: s.x, y: s.y, vx: s.vx, vy: s.vy, shells: T.maxShells, since: s.since + FRAMES, acts: null };
-          if (a) { const gap = s.since * DT; n.vy = -T.hop * (gap < T.mashGap ? T.mashHop + (1 - T.mashHop) * Math.max(0, gap) / T.mashGap : 1); n.since = FRAMES; }
+          if (a) { n.vy = -hopSpeed(CHARGES[a], s.since * DT); n.since = FRAMES; }
           let ok = true;
           for (let f = 0; f < FRAMES * 2 && ok; f++) {   // the game itself steps in 1/120 s sub-steps
             advance(n, DT / 2, P);
@@ -44,7 +45,7 @@ export class PerfectBot {
     }
     return { acts: layer[0].acts, ok: true, depth: ticks, y: layer[0].y };
   }
-  /** Call once per frame (1/60 s); returns true when it taps. */
+  /** Call once per frame (1/60 s); returns { c } (the jump's charge) when it jumps, else false. */
   next(g) {
     if (this.frame % (FRAMES * this.replan) === 0) {
       let r = this.search(g);
@@ -54,7 +55,7 @@ export class PerfectBot {
     }
     const atTick = this.frame % FRAMES === 0;
     let tap = false;
-    if (atTick) { tap = this.plan[this.k++] === 1; }
+    if (atTick) { const a = this.plan[this.k++]; tap = a ? { c: CHARGES[a] } : false; }
     this.frame++;
     return tap;
   }

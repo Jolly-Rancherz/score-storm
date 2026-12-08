@@ -1,8 +1,9 @@
 // Human-like bots for tuning. Every `think` seconds a bot imagines a handful of tap patterns over a short look-
 // ahead (novices look less far and try fewer ideas), scores them (dying is awful, losing a shell is bad, glow bits
 // and PERFECT bounces are good for greedy players) and starts the best one. Its taps land late and a little off
-// time, like a real thumb, so close calls go wrong sometimes.
-import { Game, T, CORRIDOR, advance, rOf } from '../js/game.js';
+// time, like a real thumb, so close calls go wrong sometimes. A tap is [seconds from now, charge 0..1]: bots mix quick
+// taps with held (charged) jumps, and a charged jump has to be planned at least its hold time ahead.
+import { Game, T, CORRIDOR, advance, rOf, hopSpeed } from '../js/game.js';
 import { mulberry32 } from '../js/rng.js';
 
 const ENV = typeof process !== 'undefined' ? process.env : {};
@@ -10,11 +11,11 @@ if (ENV.BC) T.blockClear = +ENV.BC;   // tuning experiments
 if (ENV.MB) CORRIDOR.maxBoth = +ENV.MB;
 const DRIVE = +(ENV.DRIVE ?? 0.05);   // how much a bot wants to get somewhere: only depth scores now
 export const SKILLS = {
-  novice:  { think: 0.18, horizon: 0.5,  plans: 4,  delay: 0.15, jitter: 0.12,  blur: 30, greed: 0.6, perfect: 0,   lapse: 0.22, pad: 0, panic: 0.06 },
-  casual:  { think: 0.13, horizon: 0.75, plans: 7,  delay: 0.1,  jitter: 0.08,  blur: 18, greed: 0.8, perfect: 0.1, lapse: 0.07, pad: 1 },
-  average: { think: 0.1,  horizon: 1.0,  plans: 11, delay: 0.06, jitter: 0.04,  blur: 8,  greed: 1,   perfect: 0.2, lapse: 0.04, pad: 2 },
-  skilled: { think: 0.08, horizon: 1.25, plans: 15, delay: 0.04, jitter: 0.025, blur: 4,  greed: 1.1, perfect: 0.35, lapse: 0.015, pad: 4 },
-  expert:  { think: 0.06, horizon: 1.5,  plans: 20, delay: 0.03, jitter: 0.015, blur: 2,  greed: 1.3, perfect: 0.6, lapse: 0.005, pad: 5 },
+  novice:  { think: 0.18, horizon: 0.5,  plans: 4,  delay: 0.15, jitter: 0.12,  blur: 30, greed: 0.6, perfect: 0,   lapse: 0.22, pad: 0, panic: 0.06, charge: 0.1 },
+  casual:  { think: 0.13, horizon: 0.75, plans: 7,  delay: 0.1,  jitter: 0.08,  blur: 18, greed: 0.8, perfect: 0.1, lapse: 0.07, pad: 1, charge: 0.25 },
+  average: { think: 0.1,  horizon: 1.0,  plans: 11, delay: 0.06, jitter: 0.04,  blur: 8,  greed: 1,   perfect: 0.2, lapse: 0.04, pad: 2, charge: 0.4 },
+  skilled: { think: 0.08, horizon: 1.25, plans: 15, delay: 0.04, jitter: 0.025, blur: 4,  greed: 1.1, perfect: 0.35, lapse: 0.015, pad: 4, charge: 0.5 },
+  expert:  { think: 0.06, horizon: 1.5,  plans: 20, delay: 0.03, jitter: 0.015, blur: 2,  greed: 1.3, perfect: 0.6, lapse: 0.005, pad: 5, charge: 0.6 },
 };
 
 export class Bot {
@@ -26,13 +27,14 @@ export class Bot {
   plan(g) {
     const { skill, rng } = this, H = skill.horizon;
     const plans = [[]];
-    if (this.best) plans.push(this.best.map((t) => t - skill.think).filter((t) => t >= 0));
-    // single taps on a grid, then random patterns
+    if (this.best) plans.push(this.best.map(([t, c]) => [t - skill.think, c]).filter(([t]) => t >= 0));
+    // single taps on a grid (quick, then charged), then random patterns
     const step = H / Math.max(3, Math.floor(skill.plans / 2));
-    for (let t = 0; t < H; t += step) plans.push([t]);
-    while (plans.length < skill.plans * 1.6) {
+    for (let t = 0; t < H; t += step) { plans.push([[t, 0]]); if (skill.charge) for (const c of [0.5, 1]) plans.push([[Math.max(t, c * T.chargeT), c]]); }
+    const pick = () => (rng() < skill.charge ? (rng() < 0.5 ? 0.5 : 1) : 0);
+    while (plans.length < skill.plans * 1.6 + (skill.charge ? 6 : 0)) {
       const p = []; let t = rng() < 0.5 ? 0 : rng() * H;
-      while (t < H) { p.push(t); if (rng() < 0.5) break; t += 0.18 + rng() * 0.55; }
+      while (t < H) { const c = pick(); t = Math.max(t, c * T.chargeT); p.push([t, c]); if (rng() < 0.5) break; t += 0.18 + rng() * 0.55; }
       plans.push(p);
     }
     this.err = (rng() - 0.5) * 2 * (skill.blur || 0);
@@ -43,11 +45,11 @@ export class Bot {
   }
   rate(g, taps) {
     const { skill } = this, P = g.params, dt = 1 / 60, pad = skill.pad || 0;
-    const b = { ...g.ball }; b.y += this.err || 0; let inv = g.inv, v = -0.6 * taps.length, ti = 0;
+    const b = { ...g.ball }; b.y += this.err || 0; let inv = g.inv, v = -0.6 * taps.length, ti = 0, last = g.lastTap - g.time;
     const got = new Set();
     for (let t = 0; t < skill.horizon; t += dt) {
-      while (ti < taps.length && taps[ti] + skill.delay <= t) {
-        b.vy = -T.hop;
+      while (ti < taps.length && taps[ti][0] + skill.delay <= t) {
+        b.vy = -hopSpeed(taps[ti][1], t - last); last = t;
         ti++;
       }
       const side = advance(b, dt, P);
@@ -68,22 +70,23 @@ export class Bot {
     }
     return v + (skill.drive ?? DRIVE) * (b.y - g.ball.y);   // players want to get somewhere: depth is progress
   }
-  /** Call every frame; returns true when the thumb actually taps. */
+  /** Call every frame; returns { c } (the charge 0..1 of the jump) when the thumb lets go, else false. */
   next(g, dt) {
     const { skill, rng } = this;
     if (g.time >= this.nextThink) {
       this.nextThink = g.time + skill.think;
-      if (skill.panic && rng() < skill.panic) this.pending.push(g.time + skill.delay);
+      if (skill.panic && rng() < skill.panic) this.pending.push({ at: g.time + skill.delay, c: 0 });
       else if (rng() >= skill.lapse) {
         const p = this.plan(g);
-        if (p.length && p[0] < skill.think) {
+        if (p.length && p[0][0] < skill.think) {
           const gauss = Math.sqrt(-2 * Math.log(rng() + 1e-9)) * Math.cos(2 * Math.PI * rng());
-          this.pending.push(g.time + p[0] + Math.max(0, skill.delay + gauss * skill.jitter));
-          this.best = p.slice(1).map((t) => t - p[0]);
+          const c = p[0][1] ? Math.max(0, Math.min(1, p[0][1] + (rng() - 0.5) * 0.2)) : 0;   // holds are never exact
+          this.pending.push({ at: g.time + p[0][0] + Math.max(0, skill.delay + gauss * skill.jitter), c });
+          this.best = p.slice(1).map(([t, c2]) => [t - p[0][0], c2]);
         }
       }
     }
-    if (this.pending.length && g.time >= this.pending[0]) { this.pending.shift(); return true; }
+    if (this.pending.length && g.time >= this.pending[0].at) return this.pending.shift();
     return false;
   }
 }
@@ -94,7 +97,7 @@ export function playRun(opts = {}) {
   const dt = 1 / 60, maxT = opts.maxTime ?? 120;
   let shellAt = null;
   while (g.state === 'play' && g.time < maxT) {
-    if (bot.next(g, dt)) g.tap();
+    const a = bot.next(g, dt); if (a) g.tap(a.c);
     g.update(dt);
     for (const e of g.drain()) if (e.type === 'shell' && shellAt === null) shellAt = g.time;
   }

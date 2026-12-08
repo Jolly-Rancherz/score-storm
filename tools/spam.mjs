@@ -6,6 +6,7 @@
 //   hover  - taps with perfect timing to stay at one height, bouncing between the walls forever
 //   drift  - taps every 0.45 s (still rises)
 //   sink   - taps every 0.65 s: sinks slowly, the nearest thing to honest play
+//   charge - holds for a full-power jump every 0.45 s (0.7): climbs fast, but climbing pays nothing
 import { Game, T } from '../js/game.js';
 
 export const MODES = {
@@ -14,6 +15,7 @@ export const MODES = {
   climb: () => (f) => f % 15 === 0,
   hover: () => { let anchor = null; return (f, g) => { anchor ??= g.ball.y; return g.ball.vy > 0 && g.ball.y > anchor - 4; }; },
   drift: () => (f) => f % 27 === 0,
+  charge: () => (f) => f % 27 === 0 ? 1 : false,
   sink: () => (f) => f % 39 === 0,        // taps every 0.65 s: sinks slowly, bouncing wall to wall the whole way
 };
 export function spamRun(mode, { seconds = 120, seed = 4242 } = {}) {
@@ -23,7 +25,7 @@ export function spamRun(mode, { seconds = 120, seed = 4242 } = {}) {
   let deepest = 0, hits = 0;
   const feats = () => ({ score: g.score, perfects: g.perfects, tier: g.tier, cracks: g.cracks, combo: g.bestCombo, streak: g.bestPerfectStreak, clean: g.bestClean, full: g.fullLevels, two: g.twoLevels, bits: g.bits });
   for (let f = 0; f < seconds * 60; f++) {
-    if (want(f, g)) g.tap();
+    const w = want(f, g); if (w) g.tap(w === true ? 0 : w);
     g.update(1 / 60); g.drain();
     deepest = Math.max(deepest, g.ball.y);
   }
