@@ -204,7 +204,7 @@ for (const id of ['first', 's10', 's25', 's50', 's100', 's250', 's500', 's1000',
   ok(nov.filter((r) => r.shellsEarned > 0).length >= 0.8 * nov.length, 'nearly every novice still earns a shell');
   ok(med(skl.map((r) => r.score)) >= 4 * ns, `skilled scores at least 4x novice (${med(skl.map((r) => r.score))} vs ${ns})`);
   ok(med(skl.map((r) => r.time)) >= 2 * nt, 'skilled lasts at least twice as long as novice');
-  ok(med(run('expert', 20, 240).map((r) => r.score)) >= med(run('skilled', 20, 240).map((r) => r.score)), 'expert beats skilled (4-minute runs)');
+  ok(med(exp.map((r) => r.time)) >= med(skl.map((r) => r.time)) && exp.filter((r) => r.died).length <= skl.filter((r) => r.died).length, 'expert lasts at least as long as skilled and dies less often');
   ok(med(cas.map((r) => r.score)) >= ns, 'casual beats novice');
 }
 
@@ -324,11 +324,11 @@ for (const id of ['first', 's10', 's25', 's50', 's100', 's250', 's500', 's1000',
   // a run that pulls off the feats unlocks them, and they stay unlocked
   const s = new Store(mem());
   ok(s.unseenShells().length === 0, 'a new save has nothing unlocked but the starters');
-  s.recordRun({ score: 360, time: 90, grazes: 4, perfects: 5, streak: 3, tier: 9, waves: 40, bits: 3, shells: 3, cracks: 1, maxShells: 3, fullLevels: 0, perfectStreak: 1, bestCombo: 4, cleanLevels: 1, twoLevels: 0 });
+  s.recordRun({ score: 460, time: 90, grazes: 4, perfects: 5, streak: 3, tier: 10, waves: 40, bits: 3, shells: 3, cracks: 1, maxShells: 3, fullLevels: 0, perfectStreak: 1, bestCombo: 4, cleanLevels: 1, twoLevels: 0 });
   const got = s.unseenShells().map((u) => `${u.kind}:${u.item.id}`).sort();
-  ok(got.join() === 'shell:bubble,shell:honeycomb,sound:desert', `score 360 / level 9 unlocks exactly the three matching Common items (${got.join()})`);
+  ok(got.join() === 'shell:bubble,shell:honeycomb,sound:desert', `score 460 / level 10 unlocks exactly the three matching Common items (${got.join()})`);
   s.recordRun({ score: 5, time: 3, grazes: 0, perfects: 0, streak: 1, tier: 1, waves: 1, bits: 0, shells: 0, cracks: 0, maxShells: 0 });
-  ok(s.unseenShells().length === 3 && s.data.stats.bestScore === 360, 'a bad run later takes nothing away and keeps the best feats');
+  ok(s.unseenShells().length === 3 && s.data.stats.bestScore === 460, 'a bad run later takes nothing away and keeps the best feats');
   // a realistic 0.5 save moves to 0.6 without losing anything
   const st = mem();
   const old = { v: 4, best: 412, runs: 183, dailyRuns: 6, lastPlayed: 1765000000000, badges: { first: 1, s100: 2 }, daily: { key: '2026-12-01', best: 90 },
