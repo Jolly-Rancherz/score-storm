@@ -257,7 +257,7 @@ console.log('\n=== performance ===');
     return { frames: __ss.perf.frames, avg: __ss.perf.sum / __ss.perf.frames, worst: __ss.perf.worst, upd: __ss.perf.upd / __ss.perf.frames, ren: __ss.perf.ren / __ss.perf.frames, particles: __ss.play.fx.p.length, digits: g.digits.length };
   });
   console.log('  perf', JSON.stringify(perf));
-  ok(perf.avg < 20, `average frame ${perf.avg.toFixed(1)} ms in software-rendered WebKit with ${perf.digits} blocks`);
+  ok(perf.upd + perf.ren < 8, `CPU cost per frame ${(perf.upd + perf.ren).toFixed(1)} ms (update ${perf.upd.toFixed(2)} + draw ${perf.ren.toFixed(2)}); headless pacing ${(1000 / perf.avg).toFixed(0)} fps; ${perf.digits} blocks`);
   await ctx.close();
 }
 await b.close(); srv.close();

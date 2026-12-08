@@ -19,7 +19,7 @@ t('changedDigits examples', () => {
   assert.deepEqual(changedDigits(1099, 1100), ['1', '0', '0']);
 });
 t('speed ramps up and stays below the cap', () => {
-  assert.ok(speedFor(0) < 130 && speedFor(1000) < 570 && speedFor(30) > speedFor(10));
+  assert.ok(speedFor(0) < 130 && speedFor(1000) < 600 && speedFor(30) > speedFor(10));
 });
 t('collecting a spark raises the score and drops the changed digits', () => {
   const g = new Game({ seed: 7 });

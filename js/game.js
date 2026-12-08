@@ -33,7 +33,7 @@ export function sizeFor(k) {
 
 /** Fall speed in world units per second for a given score (before the speed option and screen scale). */
 export function speedFor(score) {
-  return 115 + 440 * (1 - Math.exp(-score / 40));
+  return 115 + 470 * (1 - Math.exp(-score / 30));
 }
 
 function hash(seed, kind, n) {
