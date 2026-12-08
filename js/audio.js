@@ -1,0 +1,159 @@
+// Generated sound: every effect and the music loop are synthesised with Web Audio, no audio files.
+// The AudioContext can only start after a tap, so init() is called from the first Play press.
+const PENTA = [0, 2, 4, 7, 9]; // major pentatonic: any chain of pick-ups sounds good
+const noteHz = (semi) => 261.63 * Math.pow(2, semi / 12);
+
+export class Sound {
+  constructor(store) {
+    this.store = store;
+    this.ctx = null;
+    this.musicTimer = null;
+    this.step = 0;
+    this.nextTime = 0;
+    this.intensity = 0;
+    store.on(() => this.applyVolumes());
+  }
+  get s() { return this.store.settings; }
+
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.sfx = this.ctx.createGain();
+    this.music = this.ctx.createGain();
+    this.sfx.connect(this.master);
+    this.music.connect(this.master);
+    const comp = this.ctx.createDynamicsCompressor();
+    this.master.connect(comp); comp.connect(this.ctx.destination);
+    // one second of noise, reused by every whoosh and thud
+    const len = this.ctx.sampleRate;
+    this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.applyVolumes();
+  }
+  suspend() { this.stopMusic(); if (this.ctx && this.ctx.state === 'running') this.ctx.suspend(); }
+  resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); }
+
+  applyVolumes() {
+    if (!this.ctx) return;
+    const s = this.s, t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(s.masterOn ? s.masterVol : 0, t, 0.02);
+    this.sfx.gain.setTargetAtTime(s.sfxOn ? s.sfxVol : 0, t, 0.02);
+    this.music.gain.setTargetAtTime(s.musicOn ? s.musicVol * 0.5 : 0, t, 0.05);
+  }
+  get live() { return !!this.ctx && this.ctx.state === 'running'; }
+
+  tone(type, f0, f1, dur, vol, when = 0, dest = this.sfx) {
+    const c = this.ctx, t = c.currentTime + when;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(dest);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  burst(freq0, freq1, q, dur, vol, type = 'lowpass', when = 0) {
+    const c = this.ctx, t = c.currentTime + when;
+    const src = c.createBufferSource(); src.buffer = this.noise;
+    const f = c.createBiquadFilter(); f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(freq0, t);
+    f.frequency.exponentialRampToValueAtTime(freq1, t + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(this.sfx);
+    src.start(t); src.stop(t + dur + 0.05);
+  }
+
+  // ---- effects ----
+  collect(chain, hot) {
+    if (!this.live) return;
+    const idx = Math.min(chain - 1, 14);
+    const semi = PENTA[idx % 5] + 12 * Math.floor(idx / 5);
+    const f = noteHz(semi + 12);
+    this.tone('triangle', f, f * 1.01, 0.16, 0.34);
+    this.tone('sine', f * 2, f * 2, 0.22, 0.14, 0.01);
+    if (hot) { this.tone('square', f * 1.5, f * 3, 0.22, 0.12); this.tone('sine', f * 3, f * 3, 0.3, 0.12, 0.05); }
+  }
+  land(power) {
+    if (!this.live) return;
+    const p = 0.55 + 0.45 * Math.min(1, power);
+    this.tone('sine', 120, 38, 0.28, 0.55 * p);
+    this.burst(900, 90, 0.7, 0.2, 0.5 * p);
+  }
+  near() {
+    if (!this.live) return;
+    this.burst(500, 3200, 4, 0.34, 0.5, 'bandpass');
+    this.tone('sine', 900, 300, 0.3, 0.12);
+  }
+  warn() {
+    if (!this.live) return;
+    this.tone('square', 88, 88, 0.14, 0.2);
+    this.tone('square', 88, 88, 0.14, 0.2, 0.2);
+    this.tone('sawtooth', 176, 352, 0.3, 0.08, 0.4);
+  }
+  milestone() {
+    if (!this.live) return;
+    [0, 4, 7].forEach((s, i) => this.tone('triangle', noteHz(s + 24), noteHz(s + 24), 0.14, 0.2, i * 0.06));
+  }
+  death() {
+    if (!this.live) return;
+    this.tone('sawtooth', 330, 40, 0.7, 0.4);
+    this.burst(2400, 60, 0.5, 0.7, 0.8);
+  }
+  newBest() {
+    if (!this.live) return;
+    [0, 4, 7, 12, 16].forEach((s, i) => {
+      this.tone('triangle', noteHz(s + 12), noteHz(s + 12), 0.28, 0.3, i * 0.09);
+      this.tone('sine', noteHz(s + 24), noteHz(s + 24), 0.3, 0.12, i * 0.09);
+    });
+  }
+  badge() {
+    if (!this.live) return;
+    [7, 12, 19].forEach((s, i) => this.tone('sine', noteHz(s + 12), noteHz(s + 12), 0.25, 0.25, i * 0.08));
+  }
+  click() { if (this.live) this.tone('triangle', 520, 700, 0.07, 0.2); }
+
+  // ---- music: a quiet minor-key arpeggio, layers get added as the score climbs ----
+  startMusic() {
+    if (!this.ctx || this.musicTimer) return;
+    this.step = 0;
+    this.nextTime = this.ctx.currentTime + 0.1;
+    this.musicTimer = setInterval(() => this.schedule(), 60);
+  }
+  stopMusic() { if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; } }
+  setIntensity(score) { this.intensity = score >= 40 ? 2 : score >= 12 ? 1 : 0; }
+  schedule() {
+    const c = this.ctx;
+    if (!c || c.state !== 'running') return;
+    const spb = 60 / 112 / 2; // eighth notes at 112 bpm
+    while (this.nextTime < c.currentTime + 0.25) {
+      const st = this.step, t = this.nextTime - c.currentTime;
+      const bar = Math.floor(st / 8) % 4;
+      const root = [-3, -7, -5, -10][bar]; // A minor-ish progression relative to C
+      const chord = [0, 3, 7, 12];
+      const note = root + chord[[0, 1, 2, 3, 2, 1, 2, 1][st % 8]];
+      this.tone('triangle', noteHz(note + 12), noteHz(note + 12), 0.2, 0.22, t, this.music);
+      if (st % 4 === 0) this.tone('sine', noteHz(root - 12), noteHz(root - 12), 0.45, 0.5, t, this.music);
+      if (this.intensity >= 1 && st % 2 === 1) this.hat(t, 0.12);
+      if (this.intensity >= 2 && st % 8 === 4) this.tone('square', noteHz(root + 7), noteHz(root + 7), 0.18, 0.06, t, this.music);
+      this.step++;
+      this.nextTime += spb;
+    }
+  }
+  hat(when, vol) {
+    const c = this.ctx, t = c.currentTime + when;
+    const src = c.createBufferSource(); src.buffer = this.noise;
+    const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7000;
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    src.connect(f); f.connect(g); g.connect(this.music);
+    src.start(t); src.stop(t + 0.06);
+  }
+}
