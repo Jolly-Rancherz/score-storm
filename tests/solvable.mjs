@@ -13,7 +13,7 @@ export function ghost({ seed, startTier = 1, minScore = 0, maxTime = 600, beam, 
   const bot = new PerfectBot({ beam, horizon });
   const dt = 1 / 60;
   while (g.time < maxTime && (g.score - tierStart(startTier) < minScore)) {
-    g.ball.shells = T.maxShells;
+    g.ball.shells = T.maxShells; g.slowT = 0; g.timeScale = 1;   // the PERFECT slow-motion scales every motion alike, so it cannot change what is passable; the planner assumes real time
     const a = bot.next(g); if (a) g.tap(a.c);
     g.update(dt); g.drain();
   }

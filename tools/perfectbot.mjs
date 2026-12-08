@@ -7,7 +7,7 @@ import { T, advance, rOf, hopSpeed } from '../js/game.js';
 const FRAMES = 3, DT = 1 / 60;
 const CHARGES = [null, 0, 0.5, 1];      // action 0 = wait; 1..3 = a jump of that charge           // one decision every 3 frames
 export class PerfectBot {
-  constructor(o = {}) { this.pad = o.pad ?? 2; this.horizon = o.horizon ?? 1.8; this.beam = o.beam ?? 1500; this.replan = o.replan ?? 4; this.plan = []; this.k = 0; this.tick = 0; this.frame = 0; this.dead = 0; }
+  constructor(o = {}) { this.pad = o.pad ?? 2; this.horizon = o.horizon ?? 2.4; this.beam = o.beam ?? 1500; this.replan = o.replan ?? 4; this.plan = []; this.k = 0; this.tick = 0; this.frame = 0; this.dead = 0; }
   /** Beam search; returns the best action list (0 = wait, 1 = tap) and whether it survives to the horizon. */
   search(g, horizon = this.horizon) {
     const P = g.params, r = rOf(T.maxShells), pad = this.pad;
@@ -51,7 +51,8 @@ export class PerfectBot {
       let r = this.search(g);
       // pockets where waiting for the right wall phase is needed: look further ahead until the plan makes progress
       for (let h = this.horizon * 2; r.ok && r.y - g.ball.y < 120 && h <= this.horizon * 6; h += this.horizon) r = this.search(g, h);
-      if (!r.ok) { const b0 = this.beam; this.beam = b0 * 5; r = this.search(g); this.beam = b0; }   // a narrow beam can miss a path that exists: look harder before giving up
+      // a short look-ahead can walk into a dead end that a longer one sees coming: look further before giving up
+      for (const m of [1.33, 2]) if (!r.ok) r = this.search(g, this.horizon * m);
       this.plan = r.acts; this.k = 0; if (!r.ok) this.dead++;
     }
     const atTick = this.frame % FRAMES === 0;

@@ -91,7 +91,7 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   const big = await page.evaluate(() => { const g = __ss.play.game; return { c: g.charging, vy: g.ball.vy }; });
   ok(mid.c && mid.ch > 0 && mid.ch < 1 && fullc.ch === 1 && !big.c && big.vy < -430, `holding charges (${mid.ch.toFixed(2)} then ${fullc.ch}) and letting go makes the big jump (vy ${big.vy.toFixed(0)})`);
   await page.mouse.down(); await page.waitForTimeout(120);
-  await page.evaluate(() => __ss.pause()); await page.mouse.up(); await page.waitForTimeout(30);
+  await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(30);
   ok(await page.evaluate(() => !__ss.play.game.charging && __ss.play.paused), 'pausing mid-charge cancels the charge');
   await page.click('#btnResume', { force: true });
 
