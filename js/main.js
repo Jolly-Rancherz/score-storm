@@ -117,8 +117,12 @@ function frame(now) {
   const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
   if (last) { app.perf.frames++; app.perf.sum += now - last; app.perf.worst = Math.max(app.perf.worst, now - last); }
   last = now;
+  const t0 = performance.now();
   if (!window.__ssFrozen) { scene.update(dt); }
+  const t1 = performance.now();
   scene.render();
+  const t2 = performance.now();
+  app.perf.upd = (app.perf.upd || 0) + (t1 - t0); app.perf.ren = (app.perf.ren || 0) + (t2 - t1);
 }
 app.menu.start({ intro: true });
 requestAnimationFrame(frame);
