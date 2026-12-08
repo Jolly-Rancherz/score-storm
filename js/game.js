@@ -17,11 +17,17 @@ export const T = {
   inv: 0.8, growInv: 0.25,                 // safety blink after a crack, and a tiny grace when the ball grows
   playerFrac: 0.36,                        // where the ball sits on screen
   pickR: 15,                               // soft "vacuum" on glow bits
-  blockR: 15,
+  blockR: 15, blockClear: 80,              // spiky blocks: both walls are free of spikes this far above and below a block
   slowScale: 0.45, slowTime: 0.24,
+  lookahead: 900,                          // how far past the screen the shaft is built (and checked) in advance
   safeStart: 640,                          // no spikes this far into the shaft: the first seconds are free
+  hazardPts: 1,                            // points for each spike strip or block you get past (each counts once, ever)
+  mashGap: 0.2, mashHop: 0.6,              // taps closer together than this give a weaker hop, so mashing is never the best plan
 };
 export const rOf = (shells) => T.r0 + T.shellR * shells;
+/** Vertical clearance between the ball centre and a spike strip's end when the ball is flush with the wall. */
+export function endClear(r) { const horiz = Math.max(0, r - T.hitD); return Math.sqrt(Math.max(0, r * r - horiz * horiz)); }
+export const CORRIDOR = { maxBoth: 160, hole: 70 };   // a free-falling 3-shell ball drops ~235 per wall-to-wall crossing, so 160 leaves a real margin
 export const GRADES = [
   { id: 'perfect', label: 'PERFECT', c: T.perfectC, base: 3 },
   { id: 'close', label: 'CLOSE', c: T.closeC, base: 1 },
@@ -89,13 +95,12 @@ export function advance(b, dt, P) {
 }
 
 export class Game {
-  /** o: H world height, best, seed, speedMul, daily, tapAction ('hop' | 'turn') */
+  /** o: H world height, best, seed, speedMul, daily */
   constructor(o = {}) {
     this.W = W;
     this.setLayout(o.H ?? 780, o.shipY, o.counterY ?? 56);
     this.best = o.best ?? 0;
     this.speedMul = o.speedMul ?? 1;
-    this.tapAction = o.tapAction ?? 'hop';
     this.seed = o.seed ?? ((Math.random() * 4294967296) >>> 0);
     this.daily = !!o.daily;
     this.reset();
@@ -110,14 +115,20 @@ export class Game {
     this.score = 0; this.tier = 1; this.combo = 0; this.bestMult = 1; this.perfRun = 0;
     this.grazes = 0; this.perfects = 0; this.bounces = 0; this.bits = 0; this.shellsEarned = 0; this.cracks = 0; this.maxShells = 0;
     this.fullFrom = null; this.fullLevels = 0;   // levels cleared while carrying 3 shells, in a row (for collection unlocks)
+    // single-run skill feats (0.6 collection unlocks)
+    this.perfectStreak = 0; this.bestPerfectStreak = 0;   // PERFECT bounces in a row (not reset by the 3-PERFECT shell reward)
+    this.bestCombo = 0;                                    // longest combo (CLOSE, PERFECT or glow bit in a row)
+    this.cleanRun = 0; this.bestClean = 0;                  // levels cleared in a row without losing a shell
+    this.twoFrom = null; this.twoLevels = 0;               // levels cleared in a row while carrying 2+ shells
     this.events = [];
     this.ball = { x: W / 2, y: 0, vx: VX[1], vy: 120, shells: 0 };
-    this.inv = 0; this.lastTap = -1; this.canTurn = true;
+    this.inv = 0; this.lastTap = -9;
     this.segs = { '-1': [], '1': [] }; this.genY = { '-1': T.safeStart, '1': T.safeStart + 140 };
     this.blocks = []; this.blockY = T.safeStart + 500;
     this.bitList = []; this.bitY = 0; this.bitN = 0; this.segN = 0; this.blockN = 0;
     this.timeScale = 1; this.slowT = 0;
     this.prevBest = this.best; this.beaten = false; this.milestoneIdx = 0;
+    this.passedPending = 0;   // hazards cleared since the last wall bounce (paid out on that bounce)
     this.camY = this.ball.y - this.shipY;
     this.result = null;
     // the first glow bit sits right on the path you take without tapping, so almost everyone gets a shell
@@ -139,20 +150,15 @@ export class Game {
   /** The one control: a hop (default) or, as a setting, turning around in mid-air. */
   tap() {
     if (this.state !== 'play') return;
-    const b = this.ball;
-    if (this.tapAction === 'turn') {
-      // one turn per crossing: you still have to touch a wall before you can turn again
-      if (!this.canTurn) return;
-      this.canTurn = false; b.vx = -b.vx;
-    }
-    else b.vy = -T.hop;
+    const b = this.ball, gap = this.time - this.lastTap;
+    b.vy = -T.hop * (gap < T.mashGap ? T.mashHop + (1 - T.mashHop) * Math.max(0, gap) / T.mashGap : 1);
     this.lastTap = this.time;
     this.emit('hop', { x: b.x, y: b.y });
   }
 
   // ---- the shaft -------------------------------------------------------------------------------------
   generate() {
-    const limit = this.ball.y + this.H * 1.4;
+    const limit = this.ball.y + this.H * 1.4 + T.lookahead;   // far enough ahead that the passage check below only edits what is still off screen
     const P = this.params;
     for (const side of [-1, 1]) {
       const list = this.segs[side];
@@ -170,7 +176,10 @@ export class Game {
     // spiky blocks in the middle (level 4+), kept clear of each other
     while (this.blockY < limit) {
       const r = this.stream(5, this.blockN++);
-      if (P.blockP > 0 && r() < P.blockP) this.blocks.push({ x: 110 + r() * 140, y: this.blockY, ph: r() * 6.28, tier: this.tier });
+      if (P.blockP > 0 && r() < P.blockP) {
+        this.blocks.push({ x: 110 + r() * 140, y: this.blockY, ph: r() * 6.28, tier: this.tier });
+        this.clearBand(this.blockY - T.blockClear, this.blockY + T.blockClear);   // a block always sits in an open pocket of the walls
+      }
       this.blockY += 420 + r() * 260;
     }
     // glow bits: some on the open path, some tucked right next to a spike (the greedy choice)
@@ -190,10 +199,80 @@ export class Game {
       this.bitN++;
       this.bitY += (620 + r() * 360) * Math.min(2.2, 1 + 0.1 * (this.tier - 1));   // shells get rarer as you climb
     }
+    this.ensurePassages();
     const cut = this.camY - 400;
     for (const side of [-1, 1]) this.segs[side] = this.segs[side].filter((s) => s.y1 + s.amp > cut);
     this.blocks = this.blocks.filter((k) => k.y > cut);
     this.bitList = this.bitList.filter((b) => b.y > cut && !b.gone);
+  }
+  /**
+   * Survivability guarantee (0.6). A "passage" is a stretch of shaft where at least one wall has a safe spot big
+   * enough for a 3-shell ball. Between two passages both walls are spiked. The ball can drop at most ~312 per
+   * wall-to-wall crossing at top speed, so if a both-spiked stretch were longer than that, nothing could get past it.
+   * Whenever a both-spiked stretch (worst case: sliding spikes at full sweep) is longer than CORRIDOR.maxBoth, a safe
+   * hole is cut into one wall in the middle of it, splitting that spike strip in two. Short stretches are untouched,
+   * so the difficulty ramp stays the same.
+   */
+  ensurePassages() {
+    const C = CORRIDOR, r = rOf(T.maxShells);
+    const clear = endClear(r);
+    const top = Math.max(T.safeStart - 50, this.corridorY ?? -1e9);
+    const limit = Math.min(this.genY[-1], this.genY[1]) - 900;   // only judge stretches both walls have finished generating
+    if (limit <= top) return;
+    const ext = (s) => [s.y0 - s.amp + T.spikeTrim - clear, s.y1 + s.amp - T.spikeTrim + clear];   // centre positions that are deadly
+    // passages: union of safe centre-intervals of both walls
+    const safe = [];
+    for (const side of [-1, 1]) {
+      const list = this.segs[side].map(ext).sort((p, q) => p[0] - q[0]);
+      let cur = top;
+      for (const [a, b] of list) { if (a > cur) safe.push([cur, a]); cur = Math.max(cur, b); }
+      if (cur < limit + 900) safe.push([cur, limit + 900]);
+    }
+    safe.sort((p, q) => p[0] - q[0]);
+    const uni = [];
+    for (const [a, b] of safe) { if (uni.length && a <= uni.at(-1)[1]) uni.at(-1)[1] = Math.max(uni.at(-1)[1], b); else uni.push([a, b]); }
+    let changed = false;
+    for (let i = 1; i < uni.length; i++) {
+      const a = uni[i - 1][1], b = uni[i][0];
+      if (b > limit) break;
+      if (b - a > C.maxBoth) {
+        const m = (a + b) / 2;
+        // cut into the wall whose spike covers the middle; prefer a non-sliding strip
+        const cands = [];
+        for (const side of [-1, 1]) for (const s of this.segs[side]) { const [x0, x1] = ext(s); if (x0 <= m && m <= x1) cands.push(s); }
+        cands.sort((p, q) => (p.amp ? 1 : 0) - (q.amp ? 1 : 0));
+        const s = cands[0];
+        if (s) { this.cutHole(s, m, C.hole + 2 * clear); changed = true; }
+      }
+    }
+    if (changed && ++this.corridorPasses < 50) return this.ensurePassages();
+    this.corridorPasses = 0;
+    // everything above `limit` has been checked; remember, but re-check a little overlap next time
+    this.corridorY = limit - 600;
+  }
+  /** Remove every spike (including a sliding strip's full sweep) between y = lo and y = hi on both walls. */
+  clearBand(lo, hi) {
+    for (const side of [-1, 1]) {
+      const out = [];
+      for (const s of this.segs[side]) {
+        if (s.y1 + s.amp < lo || s.y0 - s.amp > hi) { out.push(s); continue; }
+        if (s.y0 < lo - s.amp && lo - s.amp - s.y0 > 12) out.push({ ...s, y1: lo - s.amp });
+        if (s.y1 > hi + s.amp && s.y1 - (hi + s.amp) > 12) out.push({ ...s, y0: hi + s.amp });
+      }
+      this.segs[side] = out;
+    }
+  }
+  /** Cut a safe hole of `len` (deadly-centre units) centred at m into spike strip s, splitting it in two. */
+  cutHole(s, m, len) {
+    const list = this.segs[s.side];
+    const clear = endClear(rOf(T.maxShells));
+    const lo = m - len / 2 - s.amp + T.spikeTrim - clear, hi = m + len / 2 + s.amp - T.spikeTrim + clear;   // nominal coords
+    const upper = { ...s, y1: lo }, lower = { ...s, y0: hi };
+    const i = list.indexOf(s);
+    const parts = [];
+    if (upper.y1 - upper.y0 > 12) parts.push(upper);
+    if (lower.y1 - lower.y0 > 12) parts.push(lower);
+    list.splice(i, 1, ...parts);
   }
   segY(s, t) { const o = s.amp ? s.amp * Math.sin(s.ph + t * s.rate) : 0; return [s.y0 + o + T.spikeTrim, s.y1 + o - T.spikeTrim]; }
   /** Is a ball of radius r at (x, y) touching anything deadly at time t? Returns the hazard or null. */
@@ -217,11 +296,11 @@ export class Game {
   }
   /** Gap between the ball and the nearest spike on a wall at a bounce (negative = overlapping). */
   closeness(side, y, r, t) {
-    let d = 1e9;
+    let d = 1e9; this.nearSeg = null;
     for (const s of this.segs[side]) {
       const [a, b] = this.segY(s, t);
       const dd = b < y - r ? (y - r) - b : a > y + r ? a - (y + r) : -1;
-      if (dd < d) d = dd;
+      if (dd < d) { d = dd; this.nearSeg = s; }
     }
     return d;
   }
@@ -246,6 +325,7 @@ export class Game {
     if (this.inv > 0) this.inv -= dt;
     this.camY += (b.y - this.shipY - this.camY) * (1 - Math.exp(-10 * dtReal));
     const r = this.r;
+    this.countPassed(b.y - r);
     const hz = this.hazard(b.x, b.y, r, this.time);
     if (hz && this.inv <= 0) { this.hit(hz); if (this.state !== 'play') return; }
     if (side) this.bounce(side);
@@ -256,29 +336,39 @@ export class Game {
     if (b.y + this.H * 1.4 > Math.min(this.genY[-1], this.genY[1], this.bitY, this.blockY)) this.generate();
   }
 
+  /** Spike strips and blocks that are now fully above the ball (above `y`) and not counted yet. */
+  countPassed(y) {
+    for (const side of [-1, 1]) for (const s of this.segs[side]) if (!s.counted && s.y1 + s.amp < y) { s.counted = true; this.passedPending++; }
+    for (const k of this.blocks) if (!k.counted && k.y + T.blockR < y) { k.counted = true; this.passedPending++; }
+  }
   bounce(side) {
     const b = this.ball, r = this.r;
-    this.bounces++; this.canTurn = true;
+    this.bounces++;
+    // Scoring (0.6): points come from real progress only. Getting past a spike strip or block (each counts once, ever,
+    // so climbing back up or hovering in place can never be farmed) is paid out as a wall bounce completes. PERFECT /
+    // CLOSE grades, combo, shells and glow bits are on top, and a spike strip can only be graded once.
+    if (this.passedPending > 0) { const n = this.passedPending * T.hazardPts; this.passedPending = 0; this.emit('passed', { n, x: b.x, y: b.y }); this.addScore(n); }
     const d = this.closeness(side, b.y, r, this.time);
-    const grade = d >= 0 ? GRADES.find((q) => d < q.c) : null;
+    const near = this.nearSeg; this.nearSeg = null;
+    const grade = d >= 0 && near && !near.graded ? GRADES.find((q) => d < q.c) : null;
+    if (grade) near.graded = true;
     let shellNow = false;
     if (grade) {
-      this.combo++;
+      this.combo++; this.bestCombo = Math.max(this.bestCombo, this.combo);
       this.grazes++;
       const mult = this.mult, pts = grade.base * mult;
-      if (grade.id === 'perfect') { this.perfects++; this.perfRun++; this.slowT = T.slowTime; } else this.perfRun = 0;
+      if (grade.id === 'perfect') { this.perfects++; this.perfRun++; this.perfectStreak++; this.bestPerfectStreak = Math.max(this.bestPerfectStreak, this.perfectStreak); this.slowT = T.slowTime; } else { this.perfRun = 0; this.perfectStreak = 0; }
       this.bestMult = Math.max(this.bestMult, this.mult);
       this.emit('graze', { x: side < 0 ? WL : WR, y: b.y, side, grade: grade.id, label: grade.label, pts, mult, run: this.perfRun, gap: d });
       this.addScore(pts);
       if (this.perfRun >= 3) { this.perfRun = 0; shellNow = true; }
-    } else { this.perfRun = 0; if (this.combo > 0) { const was = this.mult; this.combo = 0; if (was > 1) this.emit('combo-lost', { was }); } }
+    } else { this.perfRun = 0; this.perfectStreak = 0; if (this.combo > 0) { const was = this.mult; this.combo = 0; if (was > 1) this.emit('combo-lost', { was }); } }
     this.emit('bounce', { x: side < 0 ? WL : WR, y: b.y, side, grade: grade ? grade.id : null });
-    this.addScore(1);
     if (shellNow) this.gainShell('perfect');
   }
   collect(bit) {
     bit.taken = true; bit.gone = true;
-    this.bits++; this.combo++;
+    this.bits++; this.combo++; this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.bestMult = Math.max(this.bestMult, this.mult);
     const full = this.ball.shells >= T.maxShells;
     const pts = (full ? 5 : 2) * this.mult;
@@ -291,6 +381,7 @@ export class Game {
     if (b.shells >= T.maxShells) { this.emit('shell', { source, shells: b.shells, full: true }); this.addScore(10); return; }
     b.shells++; this.shellsEarned++;
     if (b.shells >= T.maxShells && this.fullFrom === null) this.fullFrom = this.tier;
+    if (b.shells >= 2 && this.twoFrom === null) this.twoFrom = this.tier;
     this.maxShells = Math.max(this.maxShells, b.shells);
     this.inv = Math.max(this.inv, T.growInv);
     // growing must never push you into a wall
@@ -301,6 +392,8 @@ export class Game {
     const b = this.ball;
     if (b.shells > 0) {
       b.shells--; this.cracks++; this.fullFrom = null;
+      if (b.shells < 2) this.twoFrom = null;
+      this.cleanRun = 0; this.perfectStreak = 0;
       this.inv = T.inv; this.combo = 0; this.perfRun = 0;
       const r = this.r; b.x = Math.max(WL + r, Math.min(WR - r, b.x));
       this.emit('crack', { x: b.x, y: b.y, shells: b.shells, kind: hz.kind });
@@ -317,6 +410,8 @@ export class Game {
       this.tier++;
       // cleared a level while holding 3 shells the whole time?
       if (this.fullFrom !== null && this.ball.shells >= T.maxShells) this.fullLevels = Math.max(this.fullLevels, this.tier - this.fullFrom);
+      if (this.twoFrom !== null && this.ball.shells >= 2) this.twoLevels = Math.max(this.twoLevels, this.tier - this.twoFrom);
+      this.cleanRun++; this.bestClean = Math.max(this.bestClean, this.cleanRun);
       const P = this.params;
       this.emit('tier', { tier: this.tier, speed: P.vt, prevSpeed: prev.vt, note: tierNote(this.tier) });
     }
@@ -342,7 +437,7 @@ export class Game {
     this.result = {
       score: this.score, prevBest: this.prevBest, best: this.best, newBest, tier: this.tier,
       grazes: this.grazes, perfects: this.perfects, streak: this.bestMult, waves: this.bounces,
-      bits: this.bits, shellsEarned: this.shellsEarned, cracks: this.cracks, maxShells: this.maxShells, fullLevels: this.fullLevels,
+      bits: this.bits, shellsEarned: this.shellsEarned, cracks: this.cracks, maxShells: this.maxShells, fullLevels: this.fullLevels, perfectStreak: this.bestPerfectStreak, bestCombo: Math.max(this.bestCombo, this.combo), cleanLevels: this.bestClean, twoLevels: this.twoLevels,
       time: this.time, daily: this.daily, seed: this.seed, killer,
     };
     this.emit('death', { x: b.x, y: b.y, result: this.result, hz });

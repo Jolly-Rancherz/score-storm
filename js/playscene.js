@@ -38,8 +38,8 @@ export class PlayScene {
     this.lastKey = dateKey();
     const seed = daily ? seedFromKey(this.lastKey) : undefined;
     const best = daily ? store.dailyBest(this.lastKey) : store.best;
-    if (!this.game) this.game = new Game({ H: view.H, shipY: this.shipRow(), counterY: this.counterRow(), best, seed, speedMul: this.s.gameSpeed, daily, tapAction: this.s.tapAction });
-    else { this.game.best = best; this.game.speedMul = this.s.gameSpeed; this.game.tapAction = this.s.tapAction; this.game.setLayout(view.H, this.shipRow(), this.counterRow()); }
+    if (!this.game) this.game = new Game({ H: view.H, shipY: this.shipRow(), counterY: this.counterRow(), best, seed, speedMul: this.s.gameSpeed, daily });
+    else { this.game.best = best; this.game.speedMul = this.s.gameSpeed; this.game.setLayout(view.H, this.shipRow(), this.counterRow()); }
     this.game.daily = daily;
     this.game.reset(daily ? seed : (Math.random() * 4294967296) >>> 0);
     this.paused = false;
@@ -71,7 +71,6 @@ export class PlayScene {
     }
     this.pointers.set(e.pointerId, {});
     if (this.primary === null) this.primary = e.pointerId;
-    g.tapAction = this.s.tapAction;
     g.tap();
   }
   onPointerMove() {}
@@ -84,7 +83,7 @@ export class PlayScene {
     const k = e.key, g = this.game;
     if (!down || !g) return;
     if (k === ' ' || k === 'ArrowUp' || k === 'w' || k === 'W' || k === 'Enter') {
-      if (g.state === 'dead') this.restart(); else if (!this.paused) { g.tapAction = this.s.tapAction; g.tap(); }
+      if (g.state === 'dead') this.restart(); else if (!this.paused) g.tap();
       e.preventDefault && e.preventDefault();
     }
   }
@@ -136,6 +135,7 @@ export class PlayScene {
           this.wallFlash = { side: e.side, y: e.y, t: 0 };
           break;
         }
+        case 'passed': fxs.text(`+${e.n}`, g.ball.x, this.sy(e.y) - g.r - 34, pal.player, 16, 0.7, -36); break;
         case 'graze': {
           const perfect = e.grade === 'perfect';
           const c = perfect ? pal.spark : pal.player;
@@ -227,7 +227,7 @@ export class PlayScene {
   finishRun(r) {
     const { store, ui, sound, haptics } = this.app;
     const key = this.lastKey;
-    const rec = store.recordRun({ score: r.score, time: r.time, grazes: r.grazes, perfects: r.perfects, streak: r.streak, tier: r.tier, waves: r.waves, bits: r.bits, shells: r.shellsEarned, cracks: r.cracks, maxShells: r.maxShells, fullLevels: r.fullLevels, daily: this.dailyMode, key, prevBest: r.prevBest, newBest: r.newBest });
+    const rec = store.recordRun({ score: r.score, time: r.time, grazes: r.grazes, perfects: r.perfects, streak: r.streak, tier: r.tier, waves: r.waves, bits: r.bits, shells: r.shellsEarned, cracks: r.cracks, maxShells: r.maxShells, fullLevels: r.fullLevels, perfectStreak: r.perfectStreak, bestCombo: r.bestCombo, cleanLevels: r.cleanLevels, twoLevels: r.twoLevels, daily: this.dailyMode, key, prevBest: r.prevBest, newBest: r.newBest });
     const m = resultMessage(r);
     this.deadPointers = new Set(this.pointers.keys());
     ui.showResult({ r, m, daily: this.dailyMode, badges: rec.badges, best: this.dailyMode ? store.dailyBest(key) : store.best });
@@ -584,7 +584,7 @@ export class PlayScene {
           ctx.strokeStyle = pal.player; ctx.globalAlpha = 0.35 + 0.4 * pulse; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.arc(W / 2, y + 44, 20 + 8 * pulse, 0, 6.3); ctx.stroke();
           ctx.globalAlpha = 0.95; ctx.font = `900 18px ${FONT}`; ctx.fillStyle = pal.text;
-          ctx.fillText(this.s.tapAction === 'turn' ? 'TAP TO TURN AROUND' : 'TAP ANYWHERE TO HOP', W / 2, y);
+          ctx.fillText('TAP ANYWHERE TO HOP', W / 2, y);
         } else {
           ctx.globalAlpha = 0.9; ctx.font = `900 16px ${FONT}`; ctx.fillStyle = pal.spark;
           ctx.fillText('GRAB GLOW BITS FOR A SHELL', W / 2, y);

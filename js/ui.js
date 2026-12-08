@@ -285,7 +285,7 @@ export class UI {
           ${p.done ? `<span class="st">${on ? '✓ EQUIPPED' : 'TAP TO EQUIP'}</span>` : `<span class="need">${p.text}</span><span class="prog"><i style="width:${Math.round(p.frac * 100)}%"></i></span><span class="st">${fmtNum(Math.min(p.value, p.goal))} / ${fmtNum(p.goal)}</span>`}
           ${setLine(x)}
         </div>`; }).join('')}</div>
-      <p class="about">${{ shell: 'Shells', map: 'Maps', trail: 'Trails', sound: 'Sound packs' }[kind]} are just for looks and sound: every one plays exactly the same. More ways to unlock them are coming.</p>`;
+      <p class="about">${{ shell: 'Shells', map: 'Maps', trail: 'Trails', sound: 'Sound packs' }[kind]} are just for looks and sound: every one plays exactly the same. Each is unlocked by a skill feat in one single run, so there is nothing to grind. Whatever you had already earned stays yours.</p>`;
     const anims = [];
     const hero = body.querySelector('#shellHero');
     if (kind === 'map') { hero.classList.add('wide'); this.paintMap(hero, eq, 230, 150); }
@@ -487,9 +487,8 @@ export class UI {
     };
     const note = (text, cls = '') => { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = `<div class="note ${cls}">${text}</div>`; return d; };
 
-    group('How to play', [note('Your ball bounces between two spiked walls on its own. <b>Tap</b> to hop, so it hits the wall higher up, and aim for the safe spots. One spike ends the run, unless you wear a <b>shell</b>: grab yellow <b>glow bits</b> (or land 3 PERFECT bounces in a row) to grow one, up to 3. Each shell takes one hit, but makes the ball bigger. Bounce right next to a spike for CLOSE and PERFECT points and a combo.')]);
+    group('How to play', [note('Your ball bounces between two spiked walls on its own. <b>Tap</b> to hop, so it hits the wall higher up, and aim for the safe spots. One spike ends the run, unless you wear a <b>shell</b>: grab yellow <b>glow bits</b> (or land 3 PERFECT bounces in a row) to grow one, up to 3. Each shell takes one hit, but makes the ball bigger. Points come from getting past spikes and blocks, from bouncing right next to a spike (CLOSE and PERFECT, which start a combo) and from glow bits. Hopping in place or climbing back up scores nothing.')]);
     group('Controls', [
-      segmented('tapAction', 'Tap action', [{ id: 'hop', label: 'Hop' }, { id: 'turn', label: 'Turn around' }], 'Hop: each tap bounces the ball up a little, so you pick where it hits the wall. Turn around: a tap flips its direction in mid-air (once per wall). Tap anywhere on the screen.'),
       toggle('leftHanded', 'Left-handed layout', 'Moves the pause and menu buttons to the right corner, away from a left thumb.'),
     ]);
     group('Sound', [

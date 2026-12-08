@@ -67,7 +67,7 @@ export class Sound {
     f.frequency.setValueAtTime(freq0, t);
     f.frequency.exponentialRampToValueAtTime(freq1, t + dur);
     const g = c.createGain();
-    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.004);   // 4 ms attack: no click at the start of a noise burst
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f); f.connect(g); g.connect(this.sfx);
     src.start(t); src.stop(t + dur + 0.05);
@@ -224,7 +224,7 @@ export class Sound {
     const c = this.ctx, t = c.currentTime + when;
     const o = c.createOscillator(), g = c.createGain(); o.type = 'sine';
     o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18);
-    g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     o.connect(g); g.connect(this.music); o.start(t); o.stop(t + 0.25);
   }
   hat(when, vol) {
@@ -232,7 +232,7 @@ export class Sound {
     const src = c.createBufferSource(); src.buffer = this.noise;
     const f = c.createBiquadFilter(); f.type = 'highpass'; f.type = 'bandpass'; f.frequency.value = 6500;
     const g = c.createGain();
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     src.connect(f); f.connect(g); g.connect(this.music);
     src.start(t); src.stop(t + 0.06);
   }

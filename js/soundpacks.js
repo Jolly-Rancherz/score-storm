@@ -6,17 +6,18 @@
 // plus an optional noise burst [filterStart Hz, filterEnd Hz, length s, volume].
 export const SOUND_PACKS = [
   { id: 'classic', rarity: 'starter', name: 'Neon Classic', blurb: 'The original neon sounds.', source: { type: 'free' }, cols: ['#19E6FF', '#FFD23F'], root: 0, bright: 0 },
-  { id: 'sea', rarity: 'common', name: 'Tidepool', blurb: 'Soft watery bloops.', source: { type: 'stat', key: 'runs', goal: 12 }, cols: ['#3FE0FF', '#7DF0FF'], root: -2, style: 'bubble' },
-  { id: 'desert', rarity: 'common', name: 'Dune Drums', blurb: 'Warm, woody taps.', source: { type: 'stat', key: 'bits', goal: 25 }, cols: ['#FF9A5C', '#FFC46B'], root: -5, style: 'wood' },
-  { id: 'frost', rarity: 'uncommon', name: 'Ice Chimes', blurb: 'Crystalline chimes.', source: { type: 'stat', key: 'perfects', goal: 40 }, cols: ['#BDEBFF', '#E6F7FF'], root: 5, style: 'chime' },
-  { id: 'jungle', rarity: 'uncommon', name: 'Jungle Drums', blurb: 'Hand drums and marimba.', source: { type: 'stat', key: 'shells', goal: 45 }, cols: ['#7CFF9A', '#D6FF4D'], root: -3, style: 'marimba' },
-  { id: 'candy', rarity: 'rare', name: 'Sugar Pop', blurb: 'Playful pops and plinks.', source: { type: 'stat', key: 'best', goal: 130 }, cols: ['#FF8FE0', '#FFD23F'], root: 3, style: 'pop' },
-  { id: 'lava', rarity: 'rare', name: 'Magma Rumble', blurb: 'Deep, glowing thumps.', source: { type: 'stat', key: 'cracks', goal: 55 }, cols: ['#FF7A3D', '#FFD23F'], root: -12, style: 'rumble' },
-  { id: 'synth', rarity: 'epic', name: 'Synthwave Keys', blurb: 'Retro synth chords.', source: { type: 'stat', key: 'runs', goal: 120 }, cols: ['#FF5CD6', '#9A6BFF'], root: 0, style: 'synth' },
-  { id: 'space', rarity: 'epic', name: 'Cosmic Bells', blurb: 'Airy bells with a long shimmer.', source: { type: 'stat', key: 'perfects', goal: 200 }, cols: ['#9A8CFF', '#7DF0FF'], root: 7, style: 'bell' },
-  { id: 'vault', rarity: 'legendary', name: 'Golden Orchestra', blurb: 'Layered brass and strings.', source: { type: 'stat', key: 'best', goal: 500 }, cols: ['#FFD76A', '#FFFFFF'], root: -1, style: 'orchestra' },
-  { id: 'abyss', rarity: 'legendary', name: 'Abyssal Choir', blurb: 'A deep choir with glassy highs.', source: { type: 'run', key: 'bestPerfectRun', goal: 40 }, cols: ['#B46BFF', '#5CFFB0'], root: -7, style: 'choir' },
+  { id: 'sea', rarity: 'common', name: 'Tidepool', blurb: 'Soft watery bloops.', source: { type: 'run', key: 'bestCombo', goal: 5 }, cols: ['#3FE0FF', '#7DF0FF'], root: -2, style: 'bubble' },
+  { id: 'desert', rarity: 'common', name: 'Dune Drums', blurb: 'Warm, woody taps.', source: { type: 'run', key: 'bestScore', goal: 300 }, cols: ['#FF9A5C', '#FFC46B'], root: -5, style: 'wood' },
+  { id: 'frost', rarity: 'uncommon', name: 'Ice Chimes', blurb: 'Crystalline chimes.', source: { type: 'run', key: 'bestCombo', goal: 6 }, cols: ['#BDEBFF', '#E6F7FF'], root: 5, style: 'chime' },
+  { id: 'jungle', rarity: 'uncommon', name: 'Jungle Drums', blurb: 'Hand drums and marimba.', source: { type: 'run', key: 'bestScore', goal: 450 }, cols: ['#7CFF9A', '#D6FF4D'], root: -3, style: 'marimba' },
+  { id: 'candy', rarity: 'rare', name: 'Sugar Pop', blurb: 'Playful pops and plinks.', source: { type: 'run', key: 'bestCombo', goal: 7 }, cols: ['#FF8FE0', '#FFD23F'], root: 3, style: 'pop' },
+  { id: 'lava', rarity: 'rare', name: 'Magma Rumble', blurb: 'Deep, glowing thumps.', source: { type: 'run', key: 'bestPerfectStreak', goal: 3 }, cols: ['#FF7A3D', '#FFD23F'], root: -12, style: 'rumble' },
+  { id: 'synth', rarity: 'epic', name: 'Synthwave Keys', blurb: 'Retro synth chords.', source: { type: 'run', key: 'bestCombo', goal: 8 }, cols: ['#FF5CD6', '#9A6BFF'], root: 0, style: 'synth' },
+  { id: 'space', rarity: 'epic', name: 'Cosmic Bells', blurb: 'Airy bells with a long shimmer.', source: { type: 'run', key: 'bestScore', goal: 700 }, cols: ['#9A8CFF', '#7DF0FF'], root: 7, style: 'bell' },
+  { id: 'vault', rarity: 'legendary', name: 'Golden Orchestra', blurb: 'Layered brass and strings.', source: { type: 'run', key: 'bestCombo', goal: 10 }, cols: ['#FFD76A', '#FFFFFF'], root: -1, style: 'orchestra' },
+  { id: 'abyss', rarity: 'legendary', name: 'Abyssal Choir', blurb: 'A deep choir with glassy highs.', source: { type: 'run', key: 'bestPerfectStreak', goal: 4 }, cols: ['#B46BFF', '#5CFFB0'], root: -7, style: 'choir' },
 ];
+SOUND_PACKS.forEach((x) => { x.kind = 'sound'; });
 export const packById = (id) => SOUND_PACKS.find((p) => p.id === id) || SOUND_PACKS[0];
 
 // Note patterns per event and style (semitone offsets). Soft waves only: sine / triangle.

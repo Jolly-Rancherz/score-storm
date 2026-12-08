@@ -2,17 +2,18 @@
 // small shapes, capped), additive but faint so spikes always stay readable. Cosmetic only.
 export const TRAILS = [
   { id: 'classic', rarity: 'starter', name: 'Comet', blurb: 'The classic soft cyan comet.', source: { type: 'free' }, kind: 'ribbon', cols: ['#19E6FF'] },
-  { id: 'bubbles', rarity: 'common', name: 'Bubble Stream', blurb: 'Little bubbles wobbling behind you.', source: { type: 'stat', key: 'bits', goal: 18 }, kind: 'bubbles', cols: ['#3DFFD2', '#A8FFF0'] },
-  { id: 'sparks', rarity: 'common', name: 'Sunset Sparks', blurb: 'Warm sparks that drift and fade.', source: { type: 'stat', key: 'bestTier', goal: 4 }, kind: 'sparks', cols: ['#FF7AC6', '#FFC46B'] },
-  { id: 'frost', rarity: 'uncommon', name: 'Snowflake Drift', blurb: 'Tiny snowflakes tumble in your wake.', source: { type: 'stat', key: 'runs', goal: 25 }, kind: 'flakes', cols: ['#E6F7FF', '#9FD8FF'] },
-  { id: 'leaves', rarity: 'uncommon', name: 'Firefly Glow', blurb: 'Glowing fireflies blink behind the ball.', source: { type: 'stat', key: 'shells', goal: 30 }, kind: 'fireflies', cols: ['#D6FF4D', '#8CFFB0'] },
-  { id: 'candy', rarity: 'rare', name: 'Sugar Rush', blurb: 'Candy beads in a rainbow line.', source: { type: 'stat', key: 'perfects', goal: 60 }, kind: 'beads', cols: ['#FF5CC8', '#7DF0FF', '#FFE27A', '#B9FFB0'] },
-  { id: 'magma', rarity: 'rare', name: 'Magma Drip', blurb: 'Molten drips cooling from yellow to red.', source: { type: 'stat', key: 'cracks', goal: 40 }, kind: 'drips', cols: ['#FFE14D', '#FF8A2B', '#FF3B3B'] },
-  { id: 'synth', rarity: 'epic', name: 'Laser Ribbon', blurb: 'A twin neon ribbon in pink and cyan.', source: { type: 'stat', key: 'best', goal: 250 }, kind: 'twin', cols: ['#FF4FD8', '#3DF0FF'] },
-  { id: 'stardust', rarity: 'epic', name: 'Stardust', blurb: 'Glittering stars spiral in your wake.', source: { type: 'stat', key: 'time', goal: 7200 }, kind: 'stardust', cols: ['#FFFFFF', '#B9A6FF', '#7DF0FF'] },
-  { id: 'royal', rarity: 'legendary', name: 'Royal Ribbons', blurb: 'Silk ribbons of rose and violet.', source: { type: 'stat', key: 'runs', goal: 250 }, kind: 'silk', cols: ['#FF5CD6', '#B98CFF', '#FFFFFF'] },
-  { id: 'aurora', rarity: 'legendary', name: 'Aurora Veil', blurb: 'A flowing veil of northern light.', source: { type: 'run', key: 'bestFullLevel', goal: 5 }, kind: 'veil', cols: ['#5CFFB0', '#7DF0FF', '#C77DFF'] },
+  { id: 'bubbles', rarity: 'common', name: 'Bubble Stream', blurb: 'Little bubbles wobbling behind you.', source: { type: 'run', key: 'bestCleanLevels', goal: 3 }, kind: 'bubbles', cols: ['#3DFFD2', '#A8FFF0'] },
+  { id: 'sparks', rarity: 'common', name: 'Sunset Sparks', blurb: 'Warm sparks that drift and fade.', source: { type: 'run', key: 'bestTwoLevel', goal: 5 }, kind: 'sparks', cols: ['#FF7AC6', '#FFC46B'] },
+  { id: 'frost', rarity: 'uncommon', name: 'Snowflake Drift', blurb: 'Tiny snowflakes tumble in your wake.', source: { type: 'run', key: 'bestCleanLevels', goal: 4 }, kind: 'flakes', cols: ['#E6F7FF', '#9FD8FF'] },
+  { id: 'leaves', rarity: 'uncommon', name: 'Firefly Glow', blurb: 'Glowing fireflies blink behind the ball.', source: { type: 'run', key: 'bestTwoLevel', goal: 6 }, kind: 'fireflies', cols: ['#D6FF4D', '#8CFFB0'] },
+  { id: 'candy', rarity: 'rare', name: 'Sugar Rush', blurb: 'Candy beads in a rainbow line.', source: { type: 'run', key: 'bestCleanLevels', goal: 5 }, kind: 'beads', cols: ['#FF5CC8', '#7DF0FF', '#FFE27A', '#B9FFB0'] },
+  { id: 'magma', rarity: 'rare', name: 'Magma Drip', blurb: 'Molten drips cooling from yellow to red.', source: { type: 'run', key: 'bestTwoLevel', goal: 8 }, kind: 'drips', cols: ['#FFE14D', '#FF8A2B', '#FF3B3B'] },
+  { id: 'synth', rarity: 'epic', name: 'Laser Ribbon', blurb: 'A twin neon ribbon in pink and cyan.', source: { type: 'run', key: 'bestCleanLevels', goal: 6 }, kind: 'twin', cols: ['#FF4FD8', '#3DF0FF'] },
+  { id: 'stardust', rarity: 'epic', name: 'Stardust', blurb: 'Glittering stars spiral in your wake.', source: { type: 'run', key: 'bestTwoLevel', goal: 9 }, kind: 'stardust', cols: ['#FFFFFF', '#B9A6FF', '#7DF0FF'] },
+  { id: 'royal', rarity: 'legendary', name: 'Royal Ribbons', blurb: 'Silk ribbons of rose and violet.', source: { type: 'run', key: 'bestCleanLevels', goal: 8 }, kind: 'silk', cols: ['#FF5CD6', '#B98CFF', '#FFFFFF'] },
+  { id: 'aurora', rarity: 'legendary', name: 'Aurora Veil', blurb: 'A flowing veil of northern light.', source: { type: 'run', key: 'bestTwoLevel', goal: 11 }, kind: 'veil', cols: ['#5CFFB0', '#7DF0FF', '#C77DFF'] },
 ];
+TRAILS.forEach((x) => { x.kind = 'trail'; });
 export const trailById = (id) => TRAILS.find((t) => t.id === id) || TRAILS[0];
 
 const hex = (c, a) => c + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0');

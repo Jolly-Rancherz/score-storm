@@ -1,7 +1,8 @@
 // Saved data: best score, run count and settings, all in localStorage (never leaves the phone).
 // Every access is wrapped so private mode or a full disk can't break the game.
 import { newlyUnlocked } from './achievements.js';
-import { SHELL_STYLES, styleById, isUnlocked, unlockProgress } from './shells.js';
+import { SHELL_STYLES, SOURCES, styleById, isUnlocked, unlockProgress } from './shells.js';
+import { LEGACY_RULES } from './legacy.js';
 import { MAPS, mapById } from './maps.js';
 import { TRAILS, trailById } from './trails.js';
 import { SOUND_PACKS, packById } from './soundpacks.js';
@@ -20,10 +21,9 @@ export function seedFromKey(key) {
 }
 // sparks / hot / near / bestChain are v0.1 numbers, kept so lifetime totals are never lost
 // grazes / waves are 0.2–0.3 numbers (0.4 counts close bounces as grazes and wall bounces as waves)
-const blankStats = () => ({ sparks: 0, hot: 0, near: 0, bestChain: 0, grazes: 0, perfects: 0, bestMult: 0, bestTier: 0, waves: 0, time: 0, bestTime: 0, totalScore: 0, bits: 0, shells: 0, cracks: 0, bestShells: 0, bestFullLevel: 0, bestPerfectRun: 0 });
+const blankStats = () => ({ sparks: 0, hot: 0, near: 0, bestChain: 0, grazes: 0, perfects: 0, bestMult: 0, bestTier: 0, waves: 0, time: 0, bestTime: 0, totalScore: 0, bits: 0, shells: 0, cracks: 0, bestShells: 0, bestFullLevel: 0, bestPerfectRun: 0, bestPerfectStreak: 0, bestCombo: 0, bestCleanLevels: 0, bestTwoLevel: 0, bestScore: 0, bestLevel: 0 });
 
 export const DEFAULT_SETTINGS = {
-  tapAction: 'hop',      // 0.4: what a tap does: 'hop' | 'turn' (turn around in mid-air)
   controlMode: 'drag',   // 0.1–0.3 steering, kept so an old save stays intact
   sensitivity: 1,        // 0.1–0.3 steering, 0.6 .. 2
   leftHanded: false,
@@ -40,7 +40,6 @@ export const DEFAULT_SETTINGS = {
 
 const RANGES = { sensitivity: [0.6, 2], masterVol: [0, 1], musicVol: [0, 1], sfxVol: [0, 1] };
 const ENUMS = {
-  tapAction: ['hop', 'turn'],
   controlMode: ['drag', 'tap'],
   palette: ['neon', 'colorblind', 'contrast'],
   gameSpeed: [1, 0.8, 0.65, 0.5],
@@ -84,6 +83,10 @@ function readCosmetics(c) {
     if (c.soundSeen && typeof c.soundSeen === 'object') out.soundSeen = Object.fromEntries(Object.entries(c.soundSeen).filter(([, v]) => Number.isFinite(v)));
     if (c.setsDone && typeof c.setsDone === 'object') out.setsDone = Object.fromEntries(Object.entries(c.setsDone).filter(([, v]) => Number.isFinite(v)));
   }
+  // 0.6: items earned before stay earned. `owned[kind][id]`; `rules` = 2 once a save has been moved to the 0.6 unlock rules
+  out.owned = { shell: {}, map: {}, trail: {}, sound: {} };
+  if (c && c.owned && typeof c.owned === 'object') for (const k of Object.keys(out.owned)) if (c.owned[k] && typeof c.owned[k] === 'object') out.owned[k] = Object.fromEntries(Object.entries(c.owned[k]).filter(([, v]) => v));
+  out.rules = c && c.rules === 2 ? 2 : 0;
   out.seen.classic = out.seen.classic || 1; out.mapSeen.neon = out.mapSeen.neon || 1; out.trailSeen.classic = out.trailSeen.classic || 1; out.soundSeen.classic = out.soundSeen.classic || 1;
   return out;
 }
@@ -92,7 +95,7 @@ export class Store {
   constructor(storage) {
     this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
     this.listeners = new Set();
-    this.data = { v: 4, cosmetics: { equipped: 'classic', seen: {}, map: 'neon', mapSeen: {}, trail: 'classic', trailSeen: {}, sound: 'classic', soundSeen: {} }, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
+    this.data = { v: 4, cosmetics: { equipped: 'classic', seen: {}, map: 'neon', mapSeen: {}, trail: 'classic', trailSeen: {}, sound: 'classic', soundSeen: {}, owned: { shell: {}, map: {}, trail: {}, sound: {} }, rules: 2 }, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
     this.fresh = true;
     this.load();
   }
@@ -117,6 +120,7 @@ export class Store {
         this.fresh = false;
         if (d.v !== 4) this.migrate(d);
         else this.data.legacyBest = Number.isFinite(d.legacyBest) ? d.legacyBest : 0;
+        if (this.data.cosmetics.rules !== 2) this.upgradeUnlockRules();
       }
     } catch (e) { /* corrupt or blocked: keep defaults */ }
   }
@@ -134,7 +138,33 @@ export class Store {
     this.data.v = 4;
     this.save();
   }
-  get cosmetics() { return this.data.cosmetics || (this.data.cosmetics = { equipped: 'classic', seen: { classic: 1 } }); }
+  /**
+   * 0.5 -> 0.6: cosmetics now need single-run skill feats. Everything a save had already earned under the 0.5 rules (or had
+   * been shown as unlocked) is written into `owned` first, so nothing is ever taken away. The feat stats that the new
+   * rules read start from zero: the old lifetime numbers were earned under the old, farmable scoring.
+   */
+  upgradeUnlockRules() {
+    const c = this.data.cosmetics, d = this.data;
+    const seenBag = { shell: 'seen', map: 'mapSeen', trail: 'trailSeen', sound: 'soundSeen' };
+    for (const kind of Object.keys(LEGACY_RULES)) {
+      for (const [id, [type, key, goal]] of Object.entries(LEGACY_RULES[kind])) {
+        const src = SOURCES[type];
+        if ((src && src.value(d, { key }) >= goal) || (c[seenBag[kind]] && c[seenBag[kind]][id])) c.owned[kind][id] = 1;
+      }
+    }
+    d.stats.bestFullLevel = 0; d.stats.bestPerfectRun = 0;
+    c.rules = 2;
+    this.save();
+  }
+  /** Remember every cosmetic whose feat has been pulled off, so it stays unlocked whatever the rules become. */
+  grantEarned() {
+    const c = this.cosmetics; if (!c.owned) c.owned = { shell: {}, map: {}, trail: {}, sound: {} };
+    for (const list of [SHELL_STYLES, MAPS, TRAILS, SOUND_PACKS]) for (const x of list) {
+      if (x.source.type === 'free' || (c.owned[x.kind] && c.owned[x.kind][x.id])) continue;
+      if (unlockProgress(x, this.data).done) (c.owned[x.kind] || (c.owned[x.kind] = {}))[x.id] = 1;
+    }
+  }
+  get cosmetics() { return this.data.cosmetics || (this.data.cosmetics = { equipped: 'classic', seen: { classic: 1 }, owned: { shell: {}, map: {}, trail: {}, sound: {} }, rules: 2 }); }
   /** The equipped shell style, falling back to classic if it is somehow locked. */
   get shellStyle() { const s = styleById(this.cosmetics.equipped); return isUnlocked(s, this.data) ? s : SHELL_STYLES[0]; }
   equipShell(id) {
@@ -222,11 +252,17 @@ export class Store {
     st.bestShells = Math.max(st.bestShells, run.maxShells ?? 0);
     st.bestFullLevel = Math.max(st.bestFullLevel, run.fullLevels ?? 0);
     st.bestPerfectRun = Math.max(st.bestPerfectRun, run.perfects ?? 0);
+    st.bestPerfectStreak = Math.max(st.bestPerfectStreak, run.perfectStreak ?? 0);
+    st.bestCombo = Math.max(st.bestCombo, run.bestCombo ?? 0);
+    st.bestCleanLevels = Math.max(st.bestCleanLevels, run.cleanLevels ?? 0);
+    st.bestTwoLevel = Math.max(st.bestTwoLevel, run.twoLevels ?? 0);
+    st.bestScore = Math.max(st.bestScore, run.score); st.bestLevel = Math.max(st.bestLevel, run.tier);
     d.lastPlayed = now;
     d.recent.unshift({ s: run.score, d: !!run.daily, t: now });
     d.recent.length = Math.min(d.recent.length, 10);
     const ids = newlyUnlocked(d, { ...run, newBest, prevBest: run.prevBest ?? prevBest });
     for (const id of ids) d.badges[id] = now;
+    this.grantEarned();
     this.save();
     this.emit('best');
     return { newBest, badges: ids };

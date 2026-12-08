@@ -21,12 +21,18 @@ export const SOURCES = {
     })[s.key] || 'Keep playing',
   },
   badge: { value: (d, s) => (d.badges && d.badges[s.id] ? 1 : 0), text: () => 'Earn a badge' },
-  // skill feats recorded per run (see Store.recordRun -> stats)
+  // single-run skill feats (0.6): each stat is the best one run has ever done (see Store.recordRun)
   run: {
     value: (d, s) => (d.stats || {})[s.key] || 0,
     text: (s) => ({
-      bestFullLevel: `Carry 3 shells for ${s.goal} whole level${s.goal === 1 ? '' : 's'} in one run`,
-      bestPerfectRun: `Land ${s.goal} PERFECT bounces in one run`,
+      bestScore: `Score ${s.goal} in a single run`,
+      bestLevel: `Reach Level ${s.goal} in a single run`,
+      bestPerfectRun: `Land ${s.goal} PERFECT bounces in a single run`,
+      bestPerfectStreak: `Land ${s.goal} PERFECT bounces in a row`,
+      bestCombo: `Chain ${s.goal} CLOSE, PERFECT or glow-bit hits in a row`,
+      bestCleanLevels: `Clear ${s.goal} levels in a row without losing a shell`,
+      bestFullLevel: `Carry 3 shells through ${s.goal} whole level${s.goal === 1 ? '' : 's'} in a row`,
+      bestTwoLevel: `Carry 2 or more shells through ${s.goal} whole levels in a row`,
     })[s.key] || 'Pull off the feat',
   },
 };
@@ -35,28 +41,29 @@ export const SHELL_STYLES = [
   // the free default, kept apart from the 10 unlockable shells
   { id: 'classic', rarity: 'starter', fx: { tier: 0 }, name: 'Classic Glass', blurb: 'Clear glass in gold, mint and lavender.', flavour: 'Where every legend starts.', source: { type: 'free' },
     cols: ['#FFD23F', '#5CFFB0', '#B98CFF'], rim: 'solid', pattern: 'none', shards: ['#ffffff', '#FFD23F', '#B98CFF'] },
-  { id: 'bubble', rarity: 'common', fx: { tier: 1 }, name: 'Bubble Trouble', blurb: 'Soapy bubbles with rainbow edges.', flavour: 'Pop goes the spike.', source: { type: 'stat', key: 'bits', goal: 12 },
+  { id: 'bubble', rarity: 'common', fx: { tier: 1 }, name: 'Bubble Trouble', blurb: 'Soapy bubbles with rainbow edges.', flavour: 'Pop goes the spike.', source: { type: 'run', key: 'bestScore', goal: 350 },
     cols: ['#8FE9FF', '#B9F3FF', '#E6FBFF'], rim: 'solid', pattern: 'bubbles', shards: ['#CFF6FF', '#ffffff'] },
-  { id: 'honeycomb', rarity: 'common', fx: { tier: 1 }, name: 'Honeycomb Hustle', blurb: 'Warm honey cells.', flavour: 'Sweet, sticky, unbreakable-ish.', source: { type: 'stat', key: 'best', goal: 40 },
+  { id: 'honeycomb', rarity: 'common', fx: { tier: 1 }, name: 'Honeycomb Hustle', blurb: 'Warm honey cells.', flavour: 'Sweet, sticky, unbreakable-ish.', source: { type: 'run', key: 'bestLevel', goal: 9 },
     cols: ['#FFC53D', '#FFD86B', '#FFE9A3'], rim: 'solid', pattern: 'honeycomb', shards: ['#FFC53D', '#FFE9A3'] },
-  { id: 'ice', rarity: 'uncommon', fx: { tier: 2, anim: true }, name: 'Frostbite', blurb: 'Frosty blue with icy cracks.', flavour: 'Cold hands, sharp eyes.', source: { type: 'stat', key: 'runs', goal: 15 },
+  { id: 'ice', rarity: 'uncommon', fx: { tier: 2, anim: true }, name: 'Frostbite', blurb: 'Frosty blue with icy cracks.', flavour: 'Cold hands, sharp eyes.', source: { type: 'run', key: 'bestLevel', goal: 11 },
     cols: ['#9FD8FF', '#CDEEFF', '#EAF8FF'], rim: 'solid', pattern: 'frost', shards: ['#DDF3FF', '#ffffff', '#9FD8FF'] },
-  { id: 'crystal', rarity: 'uncommon', fx: { tier: 2, anim: true }, name: 'Crystal Clear', blurb: 'Faceted like a cut gem.', flavour: 'Cut for champions.', source: { type: 'stat', key: 'perfects', goal: 30 },
+  { id: 'crystal', rarity: 'uncommon', fx: { tier: 2, anim: true }, name: 'Crystal Clear', blurb: 'Faceted like a cut gem.', flavour: 'Cut for champions.', source: { type: 'run', key: 'bestScore', goal: 500 },
     cols: ['#7CF5E6', '#A9F8EE', '#D6FCF7'], rim: 'facets', pattern: 'facets', shards: ['#7CF5E6', '#ffffff'] },
-  { id: 'neon', rarity: 'rare', fx: { tier: 3, anim: true }, name: 'Neon Halo', blurb: 'Electric rings in cyan and yellow.', flavour: 'Lit up and locked in.', source: { type: 'stat', key: 'best', goal: 100 },
+  { id: 'neon', rarity: 'rare', fx: { tier: 3, anim: true }, name: 'Neon Halo', blurb: 'Electric rings in cyan and yellow.', flavour: 'Lit up and locked in.', source: { type: 'run', key: 'bestLevel', goal: 13 },
     cols: ['#19E6FF', '#FFD23F', '#7DF0FF'], rim: 'double', pattern: 'none', shards: ['#19E6FF', '#FFD23F'] },
-  { id: 'lava', rarity: 'rare', fx: { tier: 3, anim: true }, name: 'Molten Magma', blurb: 'Molten cracks glowing orange.', flavour: 'Forged in the core.', source: { type: 'stat', key: 'cracks', goal: 25 },
+  { id: 'lava', rarity: 'rare', fx: { tier: 3, anim: true }, name: 'Molten Magma', blurb: 'Molten cracks glowing orange.', flavour: 'Forged in the core.', source: { type: 'run', key: 'bestScore', goal: 625 },
     cols: ['#FF8A2B', '#FFB05C', '#FFD08A'], rim: 'solid', pattern: 'lava', shards: ['#FF8A2B', '#FFD23F', '#7a2a00'] },
-  { id: 'galaxy', rarity: 'epic', fx: { tier: 4, anim: true }, name: 'Starlight Swirl', blurb: 'Deep space, stars and a swirl.', flavour: 'A whole sky in a shell.', source: { type: 'stat', key: 'best', goal: 200 },
+  { id: 'galaxy', rarity: 'epic', fx: { tier: 4, anim: true }, name: 'Starlight Swirl', blurb: 'Deep space, stars and a swirl.', flavour: 'A whole sky in a shell.', source: { type: 'run', key: 'bestScore', goal: 675 },
     cols: ['#8C7BFF', '#B3A6FF', '#D8D1FF'], rim: 'solid', pattern: 'stars', shards: ['#B3A6FF', '#ffffff', '#FFD23F'] },
-  { id: 'gold', rarity: 'epic', fx: { tier: 4, anim: true }, name: 'Midas Touch', blurb: 'Polished gold with a bright shine.', flavour: 'Everything you touch turns gold.', source: { type: 'stat', key: 'shells', goal: 150 },
+  { id: 'gold', rarity: 'epic', fx: { tier: 4, anim: true }, name: 'Midas Touch', blurb: 'Polished gold with a bright shine.', flavour: 'Everything you touch turns gold.', source: { type: 'run', key: 'bestLevel', goal: 14 },
     cols: ['#FFC93C', '#FFDD70', '#FFF0B0'], rim: 'solid', pattern: 'shine', shards: ['#FFC93C', '#FFF0B0'] },
-  { id: 'prism', rarity: 'legendary', fx: { tier: 5, anim: true }, name: 'Prism Royale', blurb: 'Splits light into every colour.', flavour: 'Light bends to your will.', source: { type: 'stat', key: 'best', goal: 450 },
+  { id: 'prism', rarity: 'legendary', fx: { tier: 5, anim: true }, name: 'Prism Royale', blurb: 'Splits light into every colour.', flavour: 'Light bends to your will.', source: { type: 'run', key: 'bestLevel', goal: 16 },
     cols: ['#19E6FF', '#FFD23F', '#B98CFF'], rim: 'prism', pattern: 'prism', shards: ['#19E6FF', '#FFD23F', '#B98CFF', '#5CFFB0'] },
-  { id: 'aurora', rarity: 'legendary', fx: { tier: 5, anim: true }, name: 'Aurora Eternal', blurb: 'Ribbons of northern light.', flavour: 'The sky dances when you bounce.', source: { type: 'run', key: 'bestFullLevel', goal: 4 },
+  { id: 'aurora', rarity: 'legendary', fx: { tier: 5, anim: true }, name: 'Aurora Eternal', blurb: 'Ribbons of northern light.', flavour: 'The sky dances when you bounce.', source: { type: 'run', key: 'bestScore', goal: 800 },
     cols: ['#5CFFB0', '#7DF0FF', '#C77DFF'], rim: 'solid', pattern: 'aurora', shards: ['#5CFFB0', '#7DF0FF', '#C77DFF'] },
 ];
 
+SHELL_STYLES.forEach((x) => { x.kind = 'shell'; });
 export const styleById = (id) => SHELL_STYLES.find((s) => s.id === id) || SHELL_STYLES[0];
 
 /** Rarity tiers: colour plus an icon and a label, so they read without colour (colour-blind friendly). */
@@ -74,7 +81,9 @@ export function unlockProgress(style, data) {
   const src = SOURCES[style.source.type] || SOURCES.free;
   const goal = style.source.goal ?? 1;
   const value = src.value(data, style.source);
-  return { value, goal, frac: clamp01(value / goal), done: value >= goal, text: src.text(style.source) };
+  // `owned` = earned before (under the 0.5 rules, or by a feat already pulled off): never taken away
+  const owned = !!(style.kind && data.cosmetics && data.cosmetics.owned && data.cosmetics.owned[style.kind] && data.cosmetics.owned[style.kind][style.id]);
+  return { value, goal, frac: owned ? 1 : clamp01(value / goal), done: owned || value >= goal, text: src.text(style.source) };
 }
 export const isUnlocked = (style, data) => unlockProgress(style, data).done;
 export const unlockedIds = (data) => SHELL_STYLES.filter((s) => isUnlocked(s, data)).map((s) => s.id);

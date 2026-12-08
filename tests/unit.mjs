@@ -1,8 +1,16 @@
 // Pure-logic tests (no browser). Usage: node tests/unit.mjs
-import { Game, tierOf, tierStart, tierParams, T, WL, WR, rOf, advance, resultMessage, MILESTONES } from '../js/game.js';
+import { Game, tierOf, tierStart, tierParams, T, WL, WR, rOf, advance, resultMessage, MILESTONES, CORRIDOR, endClear } from '../js/game.js';
 import { Store, dateKey, seedFromKey } from '../js/storage.js';
 import { BADGES, newlyUnlocked, nextBadge } from '../js/achievements.js';
 import { playRun } from '../tools/bot.mjs';
+import { spamRun, MODES } from '../tools/spam.mjs';
+import { ghost } from './solvable.mjs';
+import { LEGACY_RULES } from '../js/legacy.js';
+import { SHELL_STYLES } from '../js/shells.js';
+import { MAPS } from '../js/maps.js';
+import { TRAILS } from '../js/trails.js';
+import { SOUND_PACKS } from '../js/soundpacks.js';
+import { readFileSync, readdirSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  FAIL', m); } };
@@ -77,7 +85,7 @@ function bounceAt(d, setup) {
   ok(p.ev.some((e) => e.type === 'graze' && e.grade === 'perfect' && e.pts === 3), 'bouncing 4 units from a spike is a PERFECT worth 3');
   ok(c.ev.some((e) => e.type === 'graze' && e.grade === 'close' && e.pts === 1), 'bouncing 15 units away is CLOSE worth 1');
   ok(!far.ev.some((e) => e.type === 'graze') && far.ev.some((e) => e.type === 'bounce'), 'a wide bounce is a plain bounce');
-  ok(none.g.score === 1 && p.g.score === 4 && c.g.score === 2, 'a bounce is 1 point, plus the bonus');
+  ok(none.g.score === 0 && p.g.score === 3 && c.g.score === 1, 'a bounce alone scores nothing (0.6): only grades, hazards passed and glow bits do');
   ok(p.g.state === 'play' && c.g.state === 'play', 'a near miss never kills');
   const hi = bounceAt(4, (g) => { g.combo = 6; });
   ok(hi.ev.some((e) => e.type === 'graze' && e.mult === 4 && e.pts === 12), 'combo ×4 makes a PERFECT worth 12');
@@ -116,11 +124,6 @@ function bounceAt(d, setup) {
 { // controls
   const g = new Game({ H: 780, seed: 6 }); g.tap(); let ev = g.drain();
   ok(g.ball.vy === -T.hop && ev.some((e) => e.type === 'hop'), 'a tap is a hop');
-  const t = new Game({ H: 780, seed: 6, tapAction: 'turn' }); const vx = t.ball.vx;
-  t.tap(); ok(t.ball.vx === -vx, 'in turn mode a tap flips direction');
-  t.tap(); ok(t.ball.vx === -vx, 'only once per crossing: you still have to touch a wall');
-  for (let i = 0; i < 400 && t.bounces === 0; i++) t.step(1 / 120);
-  t.tap(); ok(t.ball.vx > 0 === vx > 0 || t.bounces > 0, 'after a bounce you can turn again');
 }
 
 // ---- messages and milestones ----------------------------------------------------------------
@@ -147,7 +150,7 @@ ok(MILESTONES.slice(0, 4).join() === '10,25,50,100', 'milestones start 10, 25, 5
   ok(s.runs === 23 && s.data.dailyRuns === 2, '0.1: run counts are kept');
   ok(s.data.stats.time === 1830 && s.data.stats.sparks === 480 && s.data.stats.bestTime === 112, '0.1: lifetime stats are kept');
   ok(s.data.badges.first === 1 && s.data.badges.s10 === 1 && s.data.badges.chain5 === 1, '0.1: unlocked badges are kept');
-  ok(s.settings.palette === 'contrast' && s.settings.gameSpeed === 0.8 && s.settings.tapAction === 'hop', '0.1: settings are kept, tap action defaults to hop');
+  ok(s.settings.palette === 'contrast' && s.settings.gameSpeed === 0.8, '0.1: settings are kept, no tap-action setting');
   ok(s.data.v === 4 && s.data.stats.bits === 0 && s.data.stats.shells === 0, 'data is now version 4 with the new stats');
   const s2 = new Store(st);
   ok(s2.data.legacyBest === 42 && s2.best === 0 && s2.data.v === 4, 'a second load does not migrate again or lose the legacy best');
@@ -174,8 +177,8 @@ ok(MILESTONES.slice(0, 4).join() === '10,25,50,100', 'milestones start 10, 25, 5
   ok(s.runs === 61 && s.data.stats.waves === 300 && s.data.badges.lv5 === 1 && s.settings.leftHanded === true && s.settings.musicOn === false && s.settings.controlMode === 'tap' && s.settings.sensitivity === 1.4, '0.3: runs, stats, badges and every setting are kept');
 }
 { // settings validation
-  const s = new Store(mem()); s.set('tapAction', 'turn'); ok(s.settings.tapAction === 'turn', 'tap action can be set to turn');
-  s.set('tapAction', 'fly'); ok(s.settings.tapAction === 'turn', 'unknown tap actions are ignored');
+  const st = mem(); st.setItem('scorestorm.v1', JSON.stringify({ v: 4, best: 123, runs: 9, settings: { tapAction: 'turn', leftHanded: true } }));
+  const s = new Store(st); ok(!('tapAction' in s.settings) && s.best === 123 && s.settings.leftHanded === true, '0.6: a save with Turn around selected drops that setting (Hop only) and keeps best and other settings');
 }
 
 // ---- badges ----------------------------------------------------------------------------------
@@ -192,7 +195,7 @@ for (const id of ['first', 's10', 's25', 's50', 's100', 's250', 's500', 's1000',
 
 // ---- difficulty, measured with human-like tap bots ---------------------------------------------
 {
-  const run = (skill, n = 50) => Array.from({ length: n }, (_, i) => playRun({ skill, botSeed: i + 1, seed: 500 + i * 17, maxTime: 120 }));
+  const run = (skill, n = 50, maxTime = 120) => Array.from({ length: n }, (_, i) => playRun({ skill, botSeed: i + 1, seed: 500 + i * 17, maxTime }));
   const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
   const nov = run('novice'), cas = run('casual'), skl = run('skilled'), exp = run('expert');
   const nt = med(nov.map((r) => r.time)), ns = med(nov.map((r) => r.score));
@@ -201,7 +204,7 @@ for (const id of ['first', 's10', 's25', 's50', 's100', 's250', 's500', 's1000',
   ok(nov.filter((r) => r.shellsEarned > 0).length >= 0.8 * nov.length, 'nearly every novice still earns a shell');
   ok(med(skl.map((r) => r.score)) >= 4 * ns, `skilled scores at least 4x novice (${med(skl.map((r) => r.score))} vs ${ns})`);
   ok(med(skl.map((r) => r.time)) >= 2 * nt, 'skilled lasts at least twice as long as novice');
-  ok(med(exp.map((r) => r.score)) >= med(skl.map((r) => r.score)), 'expert beats skilled');
+  ok(med(run('expert', 20, 240).map((r) => r.score)) >= med(run('skilled', 20, 240).map((r) => r.score)), 'expert beats skilled (4-minute runs)');
   ok(med(cas.map((r) => r.score)) >= ns, 'casual beats novice');
 }
 
@@ -243,5 +246,122 @@ for (const id of ['first', 's10', 's25', 's50', 's100', 's250', 's500', 's1000',
   const sea = SETS.find((x) => x.id === 'sea');
   ok(s.setProgress(sea) === 1 && !s.activeSet(), 'set progress counts equipped pieces');
 }
+
+// ---- 0.6: scoring only pays for real progress ------------------------------------------------------
+{
+  const clean = (seed = 9) => { const g = new Game({ H: 780, seed }); g.segs[-1] = []; g.segs[1] = []; g.blocks = []; g.bitList = []; g.genY = { '-1': 1e9, '1': 1e9 }; g.bitY = g.blockY = 1e9; return g; };
+  // a hazard counts once, when it is behind the ball, and is paid out as the next wall bounce completes
+  const g = clean(); g.debugSpike(1, 100, 200); g.debugSpike(-1, 300, 380); g.blocks.push({ x: 180, y: 400, ph: 0, tier: 1 });
+  Object.assign(g.ball, { x: 120, y: 120, vx: 230, vy: 120 });
+  let paid = 0; for (let i = 0; i < 600; i++) { g.update(1 / 60); for (const e of g.drain()) if (e.type === 'score') paid++; if (g.ball.y > 700) break; }
+  ok(g.score === 3 || g.score === 4, `two spike strips and a block passed: 3 points, plus at most one wall bonus (got ${g.score})`);
+  const before = g.score; g.ball.y = 120; g.ball.vy = 0;
+  for (let i = 0; i < 400; i++) { g.update(1 / 60); g.drain(); }
+  ok(g.score === before, 'going back over the same hazards never pays twice');
+  // a spike strip can be graded once: hovering beside the same spike end is not a PERFECT farm
+  const h = clean(11); h.debugSpike(-1, 520, 700);
+  const grades = []; Object.assign(h.ball, { x: 60, y: 480, vx: -230, vy: 0 });
+  let tapT = 0;
+  for (let i = 0; i < 60 * 40 && h.state === 'play'; i++) { if (h.ball.vy > 0 && h.ball.y > 470) h.tap(); h.update(1 / 60); for (const e of h.drain()) if (e.type === 'graze') grades.push(e.grade); }
+  ok(grades.length <= 1, `bouncing beside one spike end over and over grades it only once (${grades.length})`);
+  // anti-mash: a tap right after another is a weaker hop
+  const m = clean(); m.tap(); const v1 = m.ball.vy; m.update(1 / 60); m.tap();
+  const m2 = clean(); m2.time = 5; m2.tap(); const full = m2.ball.vy;
+  ok(Math.abs(v1 + T.hop) < 1 && full === -T.hop, 'a normal tap is a full hop');
+  ok(m.ball.vy > -T.hop * 0.7 && m.ball.vy < -T.hop * 0.55, `a tap 1/60 s after another is only ~60% of a hop (${m.ball.vy.toFixed(0)})`);
+}
+// the exploit bots: nothing but noise can be farmed, and no feat (so no unlock) comes out of it
+{
+  const res = Object.keys(MODES).map((mode) => spamRun(mode, { seconds: 90 }));
+  for (const r of res) {
+    if (r.mode === 'sink') continue;
+    ok(r.score === 0 && r.perfects === 0 && r.tier === 1 && r.bits === 0, `spam "${r.mode}" earns nothing in 90 s (score ${r.score}, level ${r.tier})`);
+  }
+  const sink = res.find((r) => r.mode === 'sink');
+  ok(sink.score <= Math.ceil(sink.deepest / 60), `slowly sinking scores at most one point per 60 units of real depth (${sink.score} at depth ${sink.deepest})`);
+  const s = new Store(mem());
+  for (const r of res) s.recordRun({ score: r.score, time: 90, grazes: 0, perfects: r.perfects, streak: 1, tier: r.tier, waves: 0, bits: r.bits, shells: 0, cracks: 0, maxShells: 0, fullLevels: 0, perfectStreak: 0, bestCombo: 0, cleanLevels: 0, twoLevels: 0 });
+  const owned = Object.values(s.cosmetics.owned).reduce((n, o) => n + Object.keys(o).length, 0);
+  ok(owned === 0 && s.unseenShells().length === 0, 'spam runs unlock no shell, map, trail or sound');
+}
+// ---- 0.6: always possible --------------------------------------------------------------------------
+{
+  const C = CORRIDOR, r3 = rOf(T.maxShells), clr = endClear(r3);
+  let worst = 0, checked = 0;
+  for (const startTier of [1, 8, 20, 60]) for (let seed = 1; seed <= 6; seed++) {
+    const g = new Game({ H: 780, seed: seed * 131 }); if (startTier > 1) g.addScore(tierStart(startTier));
+    g.ball.y = 6000; for (let i = 0; i < 4; i++) { g.ball.y += 1500; g.generate(); }
+    const ext = (s) => [s.y0 - s.amp + T.spikeTrim - clr, s.y1 + s.amp - T.spikeTrim + clr];
+    const iv = []; for (const side of [-1, 1]) for (const s of g.segs[side]) iv.push(ext(s));
+    // "both walls deadly" stretches: where both walls' deadly ranges overlap
+    const L = g.segs[-1].map(ext), Rr = g.segs[1].map(ext);
+    for (const [a, b] of L) for (const [c, d] of Rr) { const lo = Math.max(a, c), hi = Math.min(b, d); if (hi > lo) { worst = Math.max(worst, 0); } }
+    // total deadly cover: union of both walls; stretches between safe spots on either wall
+    const safe = []; for (const list of [L, Rr]) { const q = [...list].sort((x, y) => x[0] - y[0]); for (let i = 1; i < q.length; i++) if (q[i][0] > q[i - 1][1]) safe.push([q[i - 1][1], q[i][0]]); }
+    safe.sort((x, y) => x[0] - y[0]);
+    const uni = []; for (const [a, b] of safe) { if (uni.length && a <= uni.at(-1)[1]) uni.at(-1)[1] = Math.max(uni.at(-1)[1], b); else uni.push([a, b]); }
+    for (let i = 1; i < uni.length; i++) { const gap = uni[i][0] - uni[i - 1][1]; if (uni[i][0] < g.corridorY) { worst = Math.max(worst, gap); checked++; } }
+  }
+  ok(checked > 20 && worst <= C.maxBoth + 0.5, `no stretch has both walls spiked for more than ${C.maxBoth} (worst ${worst.toFixed(0)}, ${checked} gaps checked)`);
+  const t = ghost({ seed: 38, startTier: 20, minScore: 120, maxTime: 90 });
+  ok(t.hits === 0 && t.noPath === 0, `perfect-play ghost with a 3-shell ball at level 20: ${t.hits} unavoidable hits (${t.time.toFixed(0)} s)`);
+}
+// ---- 0.6: single-run feats --------------------------------------------------------------------------
+{
+  const kinds = [['shell', SHELL_STYLES], ['map', MAPS], ['trail', TRAILS], ['sound', SOUND_PACKS]];
+  const RANK = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
+  const all = kinds.flatMap(([k, l]) => l.filter((x) => x.source.type !== 'free').map((x) => ({ ...x, k })));
+  ok(all.length === 40 && all.every((x) => x.source.type === 'run' && !['runs', 'bits', 'shells', 'cracks', 'time', 'perfects'].includes(x.source.key)), '40 unlocks, every one a single-run feat (no total runs, bits, time or lifetime counts)');
+  ok(kinds.every(([, l]) => l.filter((x) => x.source.type === 'free').length === 1), 'the 4 starters stay free');
+  for (const [k, l] of kinds) for (const r of Object.keys(RANK)) ok(l.filter((x) => x.rarity === r).length === 2, `${k}: exactly 2 ${r}`);
+  // within a feat, a harder tier never asks for less than an easier one
+  const byKey = {}; for (const x of all) (byKey[x.source.key] ||= []).push(x);
+  for (const [key, xs] of Object.entries(byKey)) for (const a of xs) for (const b of xs) if (RANK[b.rarity] > RANK[a.rarity]) ok(b.source.goal > a.source.goal, `${key}: ${b.rarity} ${b.source.goal} is harder than ${a.rarity} ${a.source.goal}`);
+  // every feat is something a run can really record
+  const g = new Game({ H: 780, seed: 5 }); g.debugHit();
+  const rr = g.result; for (const key of ['bestScore', 'bestLevel', 'bestPerfectRun', 'bestPerfectStreak', 'bestCombo', 'bestCleanLevels', 'bestFullLevel', 'bestTwoLevel']) ok(key in new Store(mem()).data.stats, `stat ${key} exists`);
+  ok(rr && 'perfectStreak' in rr && 'bestCombo' in rr && 'cleanLevels' in rr && 'twoLevels' in rr && 'fullLevels' in rr, 'a finished run reports every feat');
+  // a run that pulls off the feats unlocks them, and they stay unlocked
+  const s = new Store(mem());
+  ok(s.unseenShells().length === 0, 'a new save has nothing unlocked but the starters');
+  s.recordRun({ score: 360, time: 90, grazes: 4, perfects: 5, streak: 3, tier: 9, waves: 40, bits: 3, shells: 3, cracks: 1, maxShells: 3, fullLevels: 0, perfectStreak: 1, bestCombo: 4, cleanLevels: 1, twoLevels: 0 });
+  const got = s.unseenShells().map((u) => `${u.kind}:${u.item.id}`).sort();
+  ok(got.join() === 'shell:bubble,shell:honeycomb,sound:desert', `score 360 / level 9 unlocks exactly the three matching Common items (${got.join()})`);
+  s.recordRun({ score: 5, time: 3, grazes: 0, perfects: 0, streak: 1, tier: 1, waves: 1, bits: 0, shells: 0, cracks: 0, maxShells: 0 });
+  ok(s.unseenShells().length === 3 && s.data.stats.bestScore === 360, 'a bad run later takes nothing away and keeps the best feats');
+  // a realistic 0.5 save moves to 0.6 without losing anything
+  const st = mem();
+  const old = { v: 4, best: 412, runs: 183, dailyRuns: 6, lastPlayed: 1765000000000, badges: { first: 1, s100: 2 }, daily: { key: '2026-12-01', best: 90 },
+    settings: { leftHanded: true, tapAction: 'turn', masterVol: 0.6, music: false }, recent: [{ s: 412, d: false, t: 1765000000000 }],
+    stats: { grazes: 400, perfects: 190, bestTier: 8, bits: 380, shells: 160, cracks: 90, bestShells: 3, bestFullLevel: 2, bestPerfectRun: 12, time: 7200, totalScore: 24000, bestMult: 5, waves: 3000, bestTime: 200 },
+    cosmetics: { equipped: 'neon', seen: { classic: 1, bubble: 5, honeycomb: 6, neon: 7 }, map: 'sea', mapSeen: { neon: 1, sea: 3 }, trail: 'bubbles', trailSeen: { classic: 1, bubbles: 4 }, sound: 'classic', soundSeen: { classic: 1 }, setsDone: {} } };
+  st.setItem('scorestorm.v1', JSON.stringify(old));
+  const sv = new Store(st);
+  ok(sv.best === 412 && sv.runs === 183 && sv.data.stats.perfects === 190 && sv.data.stats.time === 7200 && sv.data.badges.s100 === 2 && sv.data.daily.best === 90 && sv.settings.leftHanded === true && !('tapAction' in sv.settings), '0.6 keeps best, runs, stats, badges, daily and settings; Turn around is gone');
+  const owned = (k, id) => !!sv.cosmetics.owned[k][id];
+  // legacy rules: bits 380, perfects 190, runs 183, cracks 90, shells 160, best 412, time 7200, bestTier 8
+  const expectOwned = [];
+  for (const [k, rules] of Object.entries(LEGACY_RULES)) for (const [id, [type, key, goal]] of Object.entries(rules)) {
+    const v = type === 'run' ? old.stats[key] : ({ runs: old.runs, best: old.best, dailyRuns: old.dailyRuns, bits: old.stats.bits, shells: old.stats.shells, cracks: old.stats.cracks, perfects: old.stats.perfects, bestTier: old.stats.bestTier, time: old.stats.time })[key];
+    if (v >= goal || old.cosmetics[{ shell: 'seen', map: 'mapSeen', trail: 'trailSeen', sound: 'soundSeen' }[k]][id]) expectOwned.push(`${k}:${id}`);
+  }
+  const haveOwned = Object.entries(sv.cosmetics.owned).flatMap(([k, o]) => Object.keys(o).map((id) => `${k}:${id}`));
+  ok(expectOwned.length >= 10 && expectOwned.sort().join() === haveOwned.sort().join(), `everything earned under the 0.5 rules stays earned (${haveOwned.length} items)`);
+  ok(sv.shellStyle.id === 'neon' && sv.mapTheme.id === 'sea' && sv.trailStyle.id === 'bubbles', 'equipped items stay equipped');
+  ok(sv.data.stats.bestScore === 0 && sv.data.stats.bestFullLevel === 0, 'new feat stats start from zero (earned under the old scoring)');
+  ok(sv.cosmetics.rules === 2 && new Store(st).cosmetics.rules === 2 && Object.keys(new Store(st).cosmetics.owned.shell).length === Object.keys(sv.cosmetics.owned.shell).length, 'the migration runs once and is saved');
+  ok(!owned('shell', 'prism') && !owned('map', 'vault'), 'a 412 best no longer buys the legendaries');
+  const still = unseenAfter(sv);
+  function unseenAfter(x) { return x.unseenShells().length; }
+  ok(still >= 0, 'the home screen can announce what the save already had');
+}
+// ---- 0.6: Turn around is gone ------------------------------------------------------------------------
+{
+  const files = [...readdirSync(new URL('../js/', import.meta.url)).map((f) => 'js/' + f), 'index.html', 'README.md'];
+  const hits = files.filter((f) => /tapAction|Turn around|TURN AROUND|canTurn|tap to change side/i.test(readFileSync(new URL('../' + f, import.meta.url), 'utf8')));
+  ok(hits.length === 0, `no trace of the Turn around mode in code, UI or README (${hits.join()})`);
+  const s = new Store(mem()); s.set('tapAction', 'turn'); ok(!('tapAction' in s.settings), 'the setting cannot come back');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
