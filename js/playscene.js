@@ -133,8 +133,8 @@ export class PlayScene {
           fx.ring(e.x, e.y - 4, col, e.hot ? 70 : 46, 0.4, 3);
           fx.text(e.hot ? 'RISKY +3' : '+1', g.ship.x, e.y - 40, col, e.hot ? 22 : 17, 0.8, -50);
           if (e.chain >= 3 && (e.chain % 5 === 0 || e.chain === 3)) {
-            fx.text(`CHAIN ×${e.chain}`, W / 2, view.safeTop / view.scale + 150, pal.spark, 22, 1.0, -22);
-            fx.dots(W / 2, view.safeTop / view.scale + 150, pal.spark, 10, 200, 0.7, 6, 100);
+            fx.text(`CHAIN ×${e.chain}`, W / 2, g.shipY - 150, pal.spark, 24, 1.0, -26);
+            fx.dots(W / 2, g.shipY - 150, pal.spark, 10, 200, 0.7, 6, 100);
           }
           this.bump = 1;
           sound.collect(e.chain, e.hot); haptics.collect();
@@ -211,7 +211,7 @@ export class PlayScene {
     fx.draw(ctx);
     fx.drawText(ctx);
     ctx.setTransform(d * sc, 0, 0, d * sc, 0, 0);
-    this.drawHUD(ctx, g, pal);
+    if (g.state === 'play') this.drawHUD(ctx, g, pal);
     this.drawOverlays(ctx, g, pal);
   }
 
@@ -268,8 +268,8 @@ export class PlayScene {
       const y = g.shipY - 2 + Math.sin(t * 3 + sp.x) * 3;
       ctx.save(); ctx.translate(sp.x, y);
       ctx.globalCompositeOperation = 'lighter';
-      const R = hot ? 34 : 28;
-      ctx.globalAlpha = 0.85; ctx.drawImage(glowDot(col), -R * scale, -R * scale, R * 2 * scale, R * 2 * scale);
+      const R = hot ? 30 : 24;
+      ctx.globalAlpha = 0.6; ctx.drawImage(glowDot(col), -R * scale, -R * scale, R * 2 * scale, R * 2 * scale);
       ctx.globalCompositeOperation = 'source-over';
       if (warn || hot) { // brace ring
         const p = (t * (warn ? 1.6 : 1.1)) % 1;
@@ -279,12 +279,13 @@ export class PlayScene {
       }
       ctx.globalAlpha = 1;
       ctx.rotate(hot ? t * 1.4 : t * 0.8);
-      const r = (hot ? 15 : 12) * scale, r2 = r * 0.34;
+      const r = (hot ? 17 : 15) * scale, r2 = r * 0.36;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, rr = i % 2 ? r2 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
       ctx.closePath();
       ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fill(); ctx.shadowBlur = 0;
-      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2); ctx.fill();
+      ctx.lineJoin = 'round'; ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.95; ctx.beginPath(); ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
       if (hot || warn) {
         ctx.save(); ctx.font = `900 13px ${FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 8;
@@ -401,7 +402,7 @@ export class PlayScene {
       ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = fx.flash.a * t * 0.35; ctx.fillStyle = fx.flash.color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
     }
-    if (this.banner) {
+    if (this.banner && g.state === 'play') {
       const b = this.banner, t = b.t / b.max, e = Math.min(1, b.t / 0.25);
       const a = t > 0.8 ? (1 - t) / 0.2 : 1;
       ctx.save(); ctx.globalAlpha = a; ctx.translate(W / 2, h * 0.36); ctx.scale(0.6 + 0.4 * easeOutBack(e), 0.6 + 0.4 * easeOutBack(e));

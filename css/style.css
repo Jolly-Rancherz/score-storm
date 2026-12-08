@@ -37,7 +37,7 @@ body.lefty .hud-btn { left: auto; right: 14px; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 
 /* home */
-.home-mid { margin-top: auto; margin-bottom: auto; display: flex; flex-direction: column; align-items: center; gap: .7rem; padding-top: 24dvh; }
+.home-mid { display: flex; flex-direction: column; align-items: center; gap: .7rem; padding-top: calc(var(--tb, 300px) + 58px - env(safe-area-inset-top, 0px) - 14px); }
 .scoreboard { display: flex; gap: 12px; }
 .sb-cell { min-width: 108px; padding: 10px 16px 8px; border-radius: 18px; background: var(--card); border: 1.5px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-align: center; }
 .sb-cell span { display: block; font-size: .68rem; font-weight: 800; letter-spacing: .18em; color: var(--muted); }
@@ -45,7 +45,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--yellow); ou
 .sb-cell.pb { border-color: color-mix(in srgb, var(--yellow) 55%, transparent); }
 .sb-cell.pb b { color: var(--yellow); text-shadow: 0 0 16px color-mix(in srgb, var(--yellow) 60%, transparent); }
 .welcome { margin: 0; font-size: .86rem; font-weight: 700; color: var(--muted); text-align: center; min-height: 1.2em; }
-.home-bottom { display: flex; flex-direction: column; align-items: center; gap: 14px; padding-bottom: 6px; }
+.home-bottom { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding-bottom: 6px; }
 .play { width: min(82%, 320px); height: 84px; border: 0; border-radius: 28px; cursor: pointer; padding: 0 0 8px; position: relative;
   background: linear-gradient(180deg, color-mix(in srgb, var(--pink) 78%, #fff) 0%, var(--pink) 55%);
   box-shadow: 0 8px 0 var(--pink-d), 0 0 34px color-mix(in srgb, var(--pink) 55%, transparent), inset 0 2px 0 rgba(255,255,255,.45);
@@ -89,7 +89,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--yellow); ou
 .modal { background: rgba(4,6,20,.62); justify-content: center; align-items: center; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: auto; }
 .card { width: min(88%, 340px); padding: 22px; border-radius: 26px; background: var(--card); border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; animation: cardIn .25s cubic-bezier(.2,1.2,.3,1) both; }
 .card h2 { margin: 0 0 6px; text-align: center; font-size: 1.5rem; letter-spacing: .06em; text-transform: uppercase; }
-.sheet { position: absolute; inset: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); animation: sheetIn .3s cubic-bezier(.2,.9,.3,1) both; padding-top: env(safe-area-inset-top, 0px); touch-action: pan-y; z-index: 5; }
+.sheet { position: absolute; inset: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--bg) 98%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); animation: sheetIn .3s cubic-bezier(.2,.9,.3,1) both; padding-top: env(safe-area-inset-top, 0px); touch-action: pan-y; z-index: 5; }
 @keyframes sheetIn { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
 .sheet header h2 { margin: 0; font-size: 1.5rem; font-weight: 900; }

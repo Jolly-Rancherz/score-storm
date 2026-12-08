@@ -38,14 +38,14 @@ export class MenuScene {
   layout() {
     const v = this.app.view;
     const w = v.cssW, h = v.cssH;
-    const cw = Math.min(58, (w * 0.88 - 4 * 0.3 * 58) / 5 / 1);
-    const cwid = Math.min(cw, 58);
+    const cwid = Math.min(54, (w * 0.84) / 6.2);
     this.cw = cwid; this.gap = cwid * 0.3; this.ch = cwid * 1.7; this.thick = cwid * 0.17;
     const rowW = 5 * this.cw + 4 * this.gap;
-    this.x0 = (w - rowW) / 2;
+    this.x0 = (w - rowW - this.ch * 0.1) / 2;
     this.y1 = Math.max(v.safeTop + 40, h * 0.17);
     this.y2 = this.y1 + this.ch + this.cw * 0.7;
     this.titleBottom = this.y2 + this.ch;
+    this.app.view.stage.style.setProperty('--tb', Math.round(this.titleBottom) + 'px');
     // target lines per letter
     this.letters = [];
     TITLE.forEach((word, row) => {
