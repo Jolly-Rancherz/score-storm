@@ -1,6 +1,19 @@
 // Saved data: best score, run count and settings, all in localStorage (never leaves the phone).
 // Every access is wrapped so private mode or a full disk can't break the game.
+import { newlyUnlocked } from './achievements.js';
 export const KEY = 'scorestorm.v1';
+
+/** Local calendar date, e.g. 2026-12-07. The daily run is the same seed for everyone on the same date. */
+export function dateKey(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+export function seedFromKey(key) {
+  let h = 2166136261;
+  for (const c of key) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+const blankStats = () => ({ sparks: 0, hot: 0, near: 0, time: 0, bestChain: 0, bestTime: 0, totalScore: 0 });
 
 export const DEFAULT_SETTINGS = {
   controlMode: 'drag',   // 'drag' | 'tap'
@@ -47,7 +60,7 @@ export class Store {
   constructor(storage) {
     this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
     this.listeners = new Set();
-    this.data = { v: 1, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS } };
+    this.data = { v: 1, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0 };
     this.fresh = true;
     this.load();
   }
@@ -61,6 +74,11 @@ export class Store {
           best: Number.isFinite(d.best) && d.best > 0 ? Math.floor(d.best) : 0,
           runs: Number.isFinite(d.runs) && d.runs > 0 ? Math.floor(d.runs) : 0,
           settings: sanitize(d.settings),
+          stats: { ...blankStats(), ...Object.fromEntries(Object.entries(d.stats || {}).filter(([k, v]) => k in blankStats() && Number.isFinite(v) && v >= 0)) },
+          badges: d.badges && typeof d.badges === 'object' ? Object.fromEntries(Object.entries(d.badges).filter(([, v]) => Number.isFinite(v))) : {},
+          daily: d.daily && typeof d.daily.key === 'string' && Number.isFinite(d.daily.best) ? { key: d.daily.key, best: Math.max(0, Math.floor(d.daily.best)) } : { key: '', best: 0 },
+          dailyRuns: Number.isFinite(d.dailyRuns) && d.dailyRuns > 0 ? Math.floor(d.dailyRuns) : 0,
+          lastPlayed: Number.isFinite(d.lastPlayed) ? d.lastPlayed : 0,
         };
         this.fresh = false;
       }
@@ -87,15 +105,37 @@ export class Store {
     this.fresh = false;
     this.save();
   }
-  recordRun(score) {
-    this.data.runs++;
-    let newBest = false;
-    if (score > this.data.best) { this.data.best = score; newBest = true; }
+  /** Today's daily best (0 if you haven't played today's seed yet). */
+  dailyBest(key = dateKey()) { return this.data.daily.key === key ? this.data.daily.best : 0; }
+  /**
+   * Save one finished run. `run` = { score, time, sparks, hot, near, chain, daily, key }.
+   * Normal and daily runs have separate best scores. Returns { newBest, badges }.
+   */
+  recordRun(run, now = Date.now()) {
+    const d = this.data;
+    const prevBest = run.daily ? this.dailyBest(run.key) : d.best;
+    const newBest = run.score > prevBest;
+    d.runs++;
+    if (run.daily) {
+      d.dailyRuns++;
+      if (newBest) d.daily = { key: run.key, best: run.score };
+      else if (d.daily.key !== run.key) d.daily = { key: run.key, best: run.score };
+    } else if (newBest) d.best = run.score;
+    const st = d.stats;
+    st.sparks += run.sparks; st.hot += run.hot; st.near += run.near;
+    st.time += run.time; st.totalScore += run.score;
+    st.bestChain = Math.max(st.bestChain, run.chain);
+    st.bestTime = Math.max(st.bestTime, run.time);
+    d.lastPlayed = now;
+    const ids = newlyUnlocked(d, { ...run, newBest, prevBest: run.prevBest ?? prevBest });
+    for (const id of ids) d.badges[id] = now;
     this.save();
     this.emit('best');
-    return newBest;
+    return { newBest, badges: ids };
   }
-  resetBest() { this.data.best = 0; this.save(); this.emit('best'); }
+  /** Days since the last run (0 if never played). Used only for a friendly welcome-back line. */
+  daysAway(now = Date.now()) { return this.data.lastPlayed ? Math.floor((now - this.data.lastPlayed) / 86400000) : 0; }
+  resetAll() { const settings = this.data.settings; this.data = { v: 1, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0 }; this.save(); this.emit('best'); }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(key) { for (const fn of this.listeners) fn(key); }
 }

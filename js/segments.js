@@ -143,3 +143,35 @@ export function blockSprite(ch, w, h, pal, dpr) {
     });
   });
 }
+
+/** The lit segment lines of a glyph in pixel space (same geometry drawGlyph uses). Used by the loading animation. */
+export function glyphLines(ch, x, y, w, h, o = {}) {
+  const thick = o.thick ?? w * 0.18;
+  const gap = o.gap ?? thick * 0.55;
+  const skew = o.skew ?? 0.1;
+  const half = h / 2;
+  return glyphSegs(ch).map(([x1, y1, x2, y2]) => {
+    const dx = (x2 - x1) * w, dy = (y2 - y1) * half;
+    const len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    const px1 = x + x1 * w + ux * gap, py1 = y + y1 * half + uy * gap;
+    const px2 = x + x2 * w - ux * gap, py2 = y + y2 * half - uy * gap;
+    return [px1 + (y + h - py1) * skew, py1, px2 + (y + h - py2) * skew, py2];
+  });
+}
+
+/** Stroke a batch of lines with the neon look (soft halo, solid colour, hot core). */
+export function drawLines(ctx, lines, { color, core = '#fff', thick = 8, glow = 1, alpha = 1 }) {
+  if (!lines.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [a, b, c, d] of lines) { ctx.moveTo(a, b); ctx.lineTo(c, d); }
+  ctx.strokeStyle = color;
+  if (glow > 0) {
+    ctx.lineWidth = thick * 3.2; ctx.globalAlpha = 0.10 * glow * alpha; ctx.stroke();
+    ctx.lineWidth = thick * 2.0; ctx.globalAlpha = 0.20 * glow * alpha; ctx.stroke();
+  }
+  ctx.globalAlpha = alpha; ctx.lineWidth = thick; ctx.stroke();
+  ctx.strokeStyle = core; ctx.lineWidth = thick * 0.34; ctx.globalAlpha = 0.85 * alpha; ctx.stroke();
+  ctx.restore();
+}
