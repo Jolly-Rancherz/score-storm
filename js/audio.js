@@ -88,6 +88,7 @@ export class Sound {
     const s0 = PENTA[(mult - 1) % 5] + 12 * Math.floor((mult - 1) / 5);
     [0, 7].forEach((s, i) => this.tone('square', noteHz(s0 + s + 24), noteHz(s0 + s + 24), 0.09, 0.07, 0.03 + i * 0.05));
   }
+  pass() { if (this.live) this.tone('sine', 520, 640, 0.07, 0.07); }
   multDrop() { if (this.live) this.tone('sine', 330, 170, 0.22, 0.18); }
   crack() { if (this.live) { this.burst(1800, 300, 1.2, 0.16, 0.3, 'bandpass'); this.tone('triangle', 240, 110, 0.14, 0.12); } }
   tier() {

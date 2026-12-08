@@ -61,7 +61,7 @@ export class Store {
   constructor(storage) {
     this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
     this.listeners = new Set();
-    this.data = { v: 2, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
+    this.data = { v: 3, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
     this.fresh = true;
     this.load();
   }
@@ -71,7 +71,7 @@ export class Store {
       if (txt) {
         const d = JSON.parse(txt);
         this.data = {
-          v: 2,
+          v: 3,
           best: Number.isFinite(d.best) && d.best > 0 ? Math.floor(d.best) : 0,
           runs: Number.isFinite(d.runs) && d.runs > 0 ? Math.floor(d.runs) : 0,
           settings: sanitize(d.settings),
@@ -83,22 +83,23 @@ export class Store {
           recent: Array.isArray(d.recent) ? d.recent.filter((r) => r && Number.isFinite(r.s) && r.s >= 0).slice(0, 10).map((r) => ({ s: Math.floor(r.s), d: !!r.d, t: Number.isFinite(r.t) ? r.t : 0 })) : [],
         };
         this.fresh = false;
-        if (d.v !== 2) this.migrate(d);
+        if (d.v !== 3) this.migrate(d);
         else this.data.legacyBest = Number.isFinite(d.legacyBest) ? d.legacyBest : 0;
       }
     } catch (e) { /* corrupt or blocked: keep defaults */ }
   }
   /**
-   * 0.1 -> 0.2: scoring changed completely (points used to come from collecting sparks), so old scores can't be
-   * compared with new ones. The gameplay bests and the recent-score list start fresh; the old best is kept as
+   * Earlier versions -> 0.3: the game changed (0.1 collected sparks, 0.2 dodged falling gems, 0.3 is a fall through
+   * gaps in walls), so old scores can't be compared with new ones. The gameplay bests and the recent-score list start fresh; the old best is kept as
    * `legacyBest` for the stats screen. Runs, lifetime stats, badges, settings and play time are all kept.
    */
   migrate(d) {
-    this.data.legacyBest = Number.isFinite(d.best) && d.best > 0 ? Math.floor(d.best) : 0;
+    const old = Number.isFinite(d.best) && d.best > 0 ? Math.floor(d.best) : 0, older = Number.isFinite(d.legacyBest) ? Math.floor(d.legacyBest) : 0;
+    this.data.legacyBest = Math.max(old, older);
     this.data.best = 0;
     this.data.daily = { key: '', best: 0 };
     this.data.recent = [];
-    this.data.v = 2;
+    this.data.v = 3;
     this.save();
   }
   save() {
@@ -158,7 +159,7 @@ export class Store {
   get average() { return this.data.runs ? this.data.stats.totalScore / this.data.runs : 0; }
   /** Days since the last run (0 if never played). Used only for a friendly welcome-back line. */
   daysAway(now = Date.now()) { return this.data.lastPlayed ? Math.floor((now - this.data.lastPlayed) / 86400000) : 0; }
-  resetAll() { const settings = this.data.settings; this.data = { v: 2, legacyBest: 0, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] }; this.save(); this.emit('best'); }
+  resetAll() { const settings = this.data.settings; this.data = { v: 3, legacyBest: 0, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] }; this.save(); this.emit('best'); }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(key) { for (const fn of this.listeners) fn(key); }
 }

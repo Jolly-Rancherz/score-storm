@@ -61,7 +61,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--yellow); ou
 .pill .v { display: block; font-size: .8rem; font-weight: 700; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* result */
-.res-card { margin-top: calc(env(safe-area-inset-top, 0px) + 56px); align-self: center; width: min(92%, 380px); padding: 18px 20px 16px; border-radius: 26px; background: var(--card); border: 1.5px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); text-align: center; animation: cardIn .28s cubic-bezier(.2,1.2,.3,1) both; box-shadow: 0 20px 60px rgba(0,0,0,.45); pointer-events: none; }
+.res-card { margin-top: max(calc(env(safe-area-inset-top, 0px) + 56px), 40vh); align-self: center; width: min(92%, 380px); padding: 18px 20px 16px; border-radius: 26px; background: var(--card); border: 1.5px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); text-align: center; animation: cardIn .28s cubic-bezier(.2,1.2,.3,1) both; box-shadow: 0 20px 60px rgba(0,0,0,.45); pointer-events: none; }
 .res-card.best { border-color: color-mix(in srgb, var(--yellow) 70%, transparent); box-shadow: 0 0 40px color-mix(in srgb, var(--yellow) 35%, transparent), 0 20px 60px rgba(0,0,0,.45); }
 @keyframes cardIn { from { opacity: 0; transform: translateY(-14px) scale(.94); } to { opacity: 1; transform: none; } }
 .res-tag { font-size: .7rem; font-weight: 900; letter-spacing: .22em; color: var(--yellow); min-height: 1em; margin-bottom: 2px; }
@@ -163,3 +163,16 @@ html.rm .again { animation: none; opacity: 1; }
 html.rm .res-card, html.rm .card, html.rm .sheet, html.rm .fade-in, html.rm .res-head.best, html.rm .chip { animation: none; }
 html.rm .gapbar i { transition: none; }
 html.rm * { scroll-behavior: auto; }
+
+/* shorter phones: keep the game-over card compact so it clears the frozen frame and the tap-to-retry line */
+@media (max-height: 800px) {
+  .res-card { padding: 12px 16px 10px; margin-top: max(calc(env(safe-area-inset-top, 0px) + 56px), 38vh); }
+  .res-head { font-size: 1.6rem; }
+  .res-msg { margin: 4px 0 6px; font-size: .98rem; }
+  .res-score b { font-size: 2.8rem; }
+  .gapbar { margin: 8px 4px 6px; }
+  .res-hl { margin: 8px 0 2px; }
+  .res-next { margin-top: 5px; }
+  .res-badges { margin-top: 6px; }
+  .again { bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
+}

@@ -54,7 +54,7 @@ export class UI {
     e.hBest.textContent = st.best;
     const days = st.daysAway();
     let w = '';
-    if (st.runs === 0) w = 'Slip through the gap. Graze the gems for points.';
+    if (st.runs === 0) w = 'Fall through the gaps. Skim the walls for points.';
     else if (days >= 2) w = `Welcome back! Your best is ${st.best}. Jump right in.`;
     else if (st.best > 0 && st.lastScore !== null && st.lastScore >= st.best) w = 'That was your best. Can you beat it?';
     e.welcome.textContent = w;
@@ -174,7 +174,7 @@ export class UI {
     ]);
     group('Accessibility', [
       toggle('reduceMotion', 'Reduce motion', 'Calms menus, flicker, flashes and particles. Slow-mo and gameplay stay the same.'),
-      toggle('reduceShake', 'Reduce screen shake', 'Turns off camera shake when blocks land.'),
+      toggle('reduceShake', 'Reduce screen shake', 'Turns off camera shake on close calls and crashes.'),
       segmented('palette', 'Colours', [{ id: 'neon', label: 'Neon' }, { id: 'colorblind', label: 'Colour-blind' }, { id: 'contrast', label: 'High contrast' }], 'Colour-blind uses orange vs blue; high contrast is black, white and yellow.'),
       toggle('largeText', 'Larger text', 'Bigger menus, buttons and messages.'),
       segmented('gameSpeed', 'Game speed', SPEED_OPTIONS.map((o) => ({ id: o.id, label: o.label })), 'Slows how fast numbers fall. Your best score is shared across speeds.'),
@@ -219,7 +219,7 @@ export class UI {
         ${cell(st.best, 'Best')}${cell(st.lastScore ?? '–', 'Last')}${cell(avg, 'Average')}
         ${cell(st.runs, 'Total runs')}${cell(db || '–', 'Daily best today')}${cell(d.dailyRuns, 'Daily runs')}
       </div></div>
-      ${d.legacyBest ? `<p class="about" style="margin:-4px 2px 14px">Score Storm 0.2 changed how scoring works, so scores started fresh. Your old best of ${d.legacyBest} is kept here for the record.</p>` : ''}
+      ${d.legacyBest ? `<p class="about" style="margin:-4px 2px 14px">Score Storm 0.3 is a new way to play, so scores started fresh. Your best from earlier versions (${d.legacyBest}) is kept here for the record.</p>` : ''}
       <div class="group"><h3>Last ${Math.max(recent.length, 1)} runs <span style="opacity:.6;letter-spacing:0;text-transform:none">· gold = best, pink = daily</span></h3><div class="recent">${bars}</div></div>
       <div class="group"><h3>Lifetime</h3><div class="stat-grid">
         ${cell(s.grazes, 'Grazes')}${cell(s.perfects, 'Perfects')}${cell(s.bestMult ? '×' + s.bestMult : '–', 'Best multiplier')}

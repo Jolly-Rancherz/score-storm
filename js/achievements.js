@@ -5,7 +5,7 @@ import { tierStart } from './game.js';
 const score = (id, n, name) => ({ id, name, hint: `Reach a score of ${n}`, goal: n, test: (d, r) => r.score >= n });
 const level = (id, n, name) => ({ id, name, hint: `Reach Level ${n}`, goal: tierStart(n), test: (d, r) => r.tier >= n });
 export const BADGES = [
-  { id: 'first', name: 'First graze', hint: 'Graze a gem for the first time', test: (d, r) => r.grazes >= 1 },
+  { id: 'first', name: 'First graze', hint: 'Skim a wall edge for the first time', test: (d, r) => r.grazes >= 1 },
   score('s10', 10, 'Warming up'),
   score('s25', 25, 'On a roll'),
   score('s50', 50, 'Storm chaser'),

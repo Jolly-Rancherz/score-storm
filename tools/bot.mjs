@@ -1,44 +1,47 @@
-// Human-like bots for tuning. They see a wave `react` seconds after it breaks off the counter, aim for the door
-// with thumb-sized error, and can only move as fast as a thumb. Novices aim for the middle of the door;
-// skilled players hug the edge of a gem to graze it for points.
+// Human-like bots for tuning. They start moving toward the next gap `react` seconds after clearing the last one,
+// steer with thumb-sized error and a speed limit, and track a swaying gap as they see it. Novices aim for the
+// middle of the gap; skilled players hug a wall edge to skim it for points.
 import { Game, W, T } from '../js/game.js';
 import { mulberry32 } from '../js/rng.js';
 
 export const SKILLS = {
-  novice:   { react: 0.45, speed: 450,  noise: 26, hug: 0,   aim: 16, lapse: 0.06 },
-  casual:   { react: 0.36, speed: 600,  noise: 18, hug: 0.2, aim: 15, lapse: 0.03 },
-  average:  { react: 0.28, speed: 750,  noise: 12, hug: 0.5, aim: 12, lapse: 0.01 },
-  skilled:  { react: 0.2,  speed: 1100, noise: 5,  hug: 1,   aim: 11, lapse: 0 },
-  expert:   { react: 0.14, speed: 1400, noise: 3,  hug: 1,   aim: 9,  lapse: 0 },
+  novice:   { react: 0.38, speed: 520,  noise: 30, hug: 0,   aim: 18, lapse: 0.08 },
+  casual:   { react: 0.3,  speed: 650,  noise: 20, hug: 0.2, aim: 16, lapse: 0.04 },
+  average:  { react: 0.24, speed: 800,  noise: 13, hug: 0.5, aim: 13, lapse: 0.015 },
+  skilled:  { react: 0.17, speed: 1100, noise: 5,  hug: 1,   aim: 11, lapse: 0 },
+  expert:   { react: 0.12, speed: 1400, noise: 3,  hug: 1,   aim: 9,  lapse: 0 },
 };
 
 export class Bot {
   constructor(skillName = 'average', botSeed = 1) {
     this.skill = typeof skillName === 'string' ? SKILLS[skillName] : skillName;
     this.rng = mulberry32(botSeed * 7919 + 13);
-    this.plans = new Map(); this.targetX = null; this.cur = null;
+    this.plans = new Map(); this.targetX = null; this.lastPass = 0; this.seen = -1;
   }
   gauss() { const r = this.rng; return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
   next(g, dt) {
     const { skill, rng } = this;
-    if (this.targetX === null) { this.targetX = g.ship.targetX; }
-    const wave = g.waves.find((w) => w.id >= 0);
-    if (wave) {
-      let plan = this.plans.get(wave.id);
-      const seenAt = wave.spawnT + skill.react * (rng() < skill.lapse ? 2.2 : 1);
-      if (!plan && g.time >= seenAt) {
-        const lo = wave.doorL + T.shipHalfW, hi = wave.doorR - T.shipHalfW;
-        let x;
-        if (rng() < skill.hug) {
-          const fromLeft = g.ship.x < (lo + hi) / 2;
-          const c = skill.aim * (0.8 + 0.4 * rng());
-          x = fromLeft ? lo + c : hi - c;
-          if (hi - lo < 2 * c) x = (lo + hi) / 2;
-        } else x = (lo + hi) / 2;
-        plan = { x: x + this.gauss() * skill.noise };
-        this.plans.set(wave.id, plan);
+    if (this.targetX === null) this.targetX = g.ship.targetX;
+    // remember when the last gate was cleared
+    const behind = g.rows.filter((m) => m.passed).length;
+    if (g.wavesCleared !== this.seen) { this.seen = g.wavesCleared; this.lastPass = g.time; }
+    const row = g.rows.find((m) => !m.passed && m.id >= 0);
+    if (row) {
+      let plan = this.plans.get(row.id);
+      if (!plan) {
+        const wait = skill.react * (rng() < skill.lapse ? 2.2 : 1);
+        if (g.time >= this.lastPass + wait) {
+          let o = 0;
+          if (row.id >= 2 && rng() < skill.hug) {
+            const c = skill.aim * (0.8 + 0.4 * rng());
+            const half = row.lane / 2 - T.r - c;
+            o = Math.max(0, half) * (g.ship.x < row.baseC ? -1 : 1);
+          }
+          plan = { o, noise: this.gauss() * skill.noise };
+          this.plans.set(row.id, plan);
+        }
       }
-      if (plan) this.targetX = Math.max(20, Math.min(W - 20, plan.x));
+      if (plan) this.targetX = Math.max(14, Math.min(W - 14, row.c + plan.o + plan.noise));
     }
     const diff = this.targetX - g.ship.targetX;
     return g.ship.targetX + Math.sign(diff) * Math.min(Math.abs(diff), skill.speed * dt);
@@ -47,7 +50,7 @@ export class Bot {
 
 export function playRun(opts = {}) {
   const bot = new Bot(opts.skill ?? 'average', opts.botSeed ?? 1);
-  const g = new Game({ H: opts.H ?? 780, shipY: opts.shipY ?? 680, seed: opts.seed ?? 1234, best: opts.best ?? 0, speedMul: opts.speedMul ?? 1 });
+  const g = new Game({ H: opts.H ?? 780, seed: opts.seed ?? 1234, best: opts.best ?? 0, speedMul: opts.speedMul ?? 1 });
   const dt = 1 / 60;
   const maxT = opts.maxTime ?? 120;
   let steps = 0;

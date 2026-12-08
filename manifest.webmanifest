@@ -1,7 +1,7 @@
 {
   "name": "Score Storm",
   "short_name": "Score Storm",
-  "description": "Your score attacks you. Slip through the gap, graze the gems, climb the levels.",
+  "description": "You are falling. Steer through the gaps in the walls, skim the edges for points, climb the levels.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

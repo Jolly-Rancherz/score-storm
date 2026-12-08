@@ -1,8 +1,8 @@
 // The game scene: owns a Game, turns its events into juice (particles, shake, sound, haptics) and draws it.
-import { Game, T, W, XL, XR, tierStart, resultMessage } from './game.js';
+import { Game, T, W, tierStart, resultMessage } from './game.js';
 import { TIERS } from './config.js';
 import { FX, glowDot } from './fx.js';
-import { drawGlyph, gemSprite, blit, sprite } from './segments.js';
+import { drawGlyph, blit, sprite } from './segments.js';
 import { dateKey, seedFromKey } from './storage.js';
 
 const HUD = { cw: 26, ch: 44, gap: 7 };
@@ -37,14 +37,15 @@ export class PlayScene {
     this.paused = false;
     this.fx.clear();
     this.fx.calm = this.s.reduceMotion; this.fx.noShake = this.s.reduceShake;
-    this.tierBanner = null; this.bestBanner = null; this.mile = null; this.bump = 0; this.jolt = 0; this.cflash = 0; this.shown = 0; this.multPulse = 0;
+    this.tierBanner = null; this.bestBanner = null; this.mile = null; this.bump = 0; this.jolt = 0; this.cflash = 0; this.shown = 0; this.multPulse = 0; this.trail = [];
     view.setTier(1);
     // anyone still holding a finger down keeps control, anchored to where the ship is now
     this.pointers.clear(); this.primary = null; this.deadPointers.clear();
     this.hintOn = true;
     this.app.sound.setIntensity(1);
   }
-  shipRow() { const v = this.app.view; return v.H - Math.max(v.safeBottom / v.scale, 10) - 86; }
+  /** The orb sits high on the screen so you can see the walls rushing up toward you. */
+  shipRow() { return this.app.view.H * T.playerFrac; }
   counterRow() { const v = this.app.view; return v.safeTop / v.scale + 16 + HUD.ch / 2; }
   relayout() {
     if (!this.game) return;
@@ -132,41 +133,26 @@ export class PlayScene {
   handle(events) {
     const { sound, haptics, view } = this.app;
     const g = this.game, fx = this.fx, pal = view.pal;
-    const gemCol = (i) => (pal.solid ? pal.threat : TIERS[i % TIERS.length].gem);
+    const col = (t) => (pal.solid ? pal.threat : TIERS[(t - 1) % TIERS.length].gem);
     for (const e of events) {
       switch (e.type) {
-        case 'wave': {
-          const x = g.counterX, y = g.counterY + HUD.ch / 2;
-          fx.dots(x, y, gemCol(e.wave.tier - 1), 10, 150, 0.45, 5, 320);
-          fx.shards(x, y, '#ffffff', 5, 170, 0.5);
-          this.jolt = 1; this.cflash = 1;
-          sound.crack();
+        case 'pass':
+          this.bump = Math.max(this.bump, 0.45);
+          if (e.dropped) { fx.text('MULTIPLIER DOWN', g.ship.x, g.shipY - 64, '#ff8aa8', 14, 0.9, -24); sound.multDrop(); }
+          else if (!e.grazed) sound.pass();
           break;
-        }
-        case 'split':
-          fx.dots(e.gem.x, e.gem.y, '#ffffff', 8, 130, 0.4, 5, 100);
-          sound.crack();
-          break;
-        case 'land': {
-          const col = gemCol(e.color);
-          fx.dots(e.x, g.floorY, col, 7, 120, 0.45, 5, 380);
-          fx.shards(e.x, g.floorY, col, 4, 150, 0.6);
-          fx.ripple(e.x, 0.5);
-          sound.land(0.35);
-          break;
-        }
         case 'graze': {
           const perfect = e.grade === 'perfect', close = e.grade === 'close';
-          const col = perfect ? pal.spark : close ? pal.player : pal.text;
+          const c = perfect ? pal.spark : close ? pal.player : pal.text;
           const x = g.ship.x, y = g.shipY;
-          fx.text(`${e.label} +${e.pts}`, x, y - 56, col, perfect ? 24 : close ? 20 : 16, perfect ? 1.0 : 0.8, -42);
-          fx.dots(e.x, y - 8, col, perfect ? 22 : close ? 14 : 8, perfect ? 240 : 150, 0.55, perfect ? 8 : 6, 160);
-          fx.ring(x, y, col, perfect ? 90 : 60, 0.45, perfect ? 5 : 3);
+          fx.text(`${e.label} +${e.pts}`, x, y - 58, c, perfect ? 24 : close ? 20 : 16, perfect ? 1.0 : 0.8, -42);
+          fx.dots(e.edgeX, y, c, perfect ? 22 : close ? 14 : 8, perfect ? 240 : 150, 0.55, perfect ? 8 : 6, 160);
+          fx.ring(x, y, c, perfect ? 90 : 60, 0.45, perfect ? 5 : 3);
           if (perfect) { fx.shake(4); fx.flashScreen(pal.spark, 0.16, 0.22); }
           else if (close) fx.shake(1.5);
           if (e.up) {
             this.multPulse = 1;
-            fx.text(`×${e.newMult}`, x, y - 98, pal.spark, 30, 1.0, -30);
+            fx.text(`×${e.newMult}`, x, y - 100, pal.spark, 30, 1.0, -30);
             fx.ring(x, y, pal.spark, 120, 0.6, 5);
             sound.multUp(e.newMult);
           }
@@ -174,16 +160,13 @@ export class PlayScene {
           sound.graze(e.grade, e.mult); haptics.graze(e.grade);
           break;
         }
-        case 'clear':
-          if (e.dropped) { fx.text('MULTIPLIER DOWN', g.ship.x, g.shipY - 70, '#ff8aa8', 14, 0.9, -24); sound.multDrop(); }
-          break;
         case 'score': this.hintOn = false; break;
         case 'tier': {
           view.setTier(e.tier);
-          const col = gemCol(e.tier - 1);
-          this.tierBanner = { t: 0, max: 2.1, tier: e.tier, note: e.note, lane: e.lane, prevLane: e.prevLane, color: col };
-          fx.shake(5); fx.flashScreen(col, 0.28, 0.5);
-          fx.dots(W / 2, view.H * 0.33, col, 26, 260, 0.9, 7, 120);
+          const c = col(e.tier);
+          this.tierBanner = { t: 0, max: 2.1, tier: e.tier, note: e.note, lane: e.lane, prevLane: e.prevLane, color: c };
+          fx.shake(5); fx.flashScreen(c, 0.28, 0.5);
+          fx.dots(W / 2, view.H * 0.5, c, 26, 260, 0.9, 7, 120);
           sound.tier(); haptics.tier(); sound.setIntensity(e.tier);
           break;
         }
@@ -202,7 +185,7 @@ export class PlayScene {
           const x = e.x, y = e.y;
           fx.dots(x, y, pal.player, 34, 320, 0.9, 9, 300);
           fx.shards(x, y, pal.player, 16, 380, 1.0);
-          fx.dots(x, y, gemCol(e.gem ? e.gem.color : 0), 16, 240, 0.8, 8, 300);
+          fx.dots(x, y, col(e.row ? e.row.tier : 1), 16, 240, 0.8, 8, 300);
           fx.ring(x, y, '#ffffff', 130, 0.6, 6);
           fx.shake(12); fx.flashScreen('#ffffff', 0.35, 0.3);
           sound.death(); haptics.death();
@@ -228,12 +211,12 @@ export class PlayScene {
   render() {
     const { view } = this.app, ctx = view.ctx, g = this.game, pal = view.pal, fx = this.fx;
     if (!g) return;
-    view.drawBackground(ctx, this.scroll);
+    view.drawBackground(ctx, -g.scroll * 0.45 * view.scale);
     const sc = view.scale, d = view.dpr;
     ctx.setTransform(d * sc, 0, 0, d * sc, fx.sx * d, fx.sy * d);
-    this.drawFloor(ctx, g, pal);
-    this.drawGems(ctx, g, pal);
-    if (g.state === 'play') this.drawShip(ctx, g, pal);
+    this.drawStreaks(ctx, g, pal);
+    this.drawRows(ctx, g, pal);
+    if (g.state === 'play') this.drawOrb(ctx, g, pal);
     if (g.state === 'dead') this.drawKiller(ctx, g, pal);
     fx.draw(ctx);
     fx.drawText(ctx);
@@ -242,66 +225,102 @@ export class PlayScene {
     this.drawOverlays(ctx, g, pal);
   }
 
-  /** Floor line, plus the safe gap of the wave that lands next, so the way through is always readable. */
-  drawFloor(ctx, g, pal) {
-    const y = g.floorY;
-    const gr = ctx.createLinearGradient(0, y, 0, g.H);
-    gr.addColorStop(0, pal.player + '26'); gr.addColorStop(0.25, pal.player + '08'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = gr; ctx.fillRect(-20, y, W + 40, g.H - y);
-    ctx.fillStyle = pal.player; ctx.globalAlpha = 0.32;
-    ctx.fillRect(-20, y - 1, W + 40, 2);
-    ctx.globalAlpha = 1;
-    const wv = g.state === 'play' ? g.waves.find((q) => q.id >= 0) : null;
-    if (wv) {
-      const gem = wv.gems.find((q) => q.age >= 0);
-      const near = gem ? Math.max(0, Math.min(1, 1 - (y - gem.y) / 520)) : 0;
-      const a = 0.28 + 0.6 * near;
-      const L = Math.max(XL, wv.doorL), R = Math.min(XR, wv.doorR);
-      if (R > L) {
-        ctx.save();
-        ctx.globalAlpha = a; ctx.fillStyle = pal.player;
-        ctx.shadowColor = pal.player; ctx.shadowBlur = pal.solid ? 0 : 10;
-        ctx.fillRect(L, y - 2, R - L, 4);
-        ctx.fillRect(L - 1.5, y - 9, 3, 11); ctx.fillRect(R - 1.5, y - 9, 3, 11);
-        ctx.shadowBlur = 0; ctx.globalAlpha = a * 0.9;
-        ctx.font = `800 11px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText(`GAP ${Math.round(wv.gap)}`, (L + R) / 2, y + 17);
+  /** Faint speed lines rushing up the screen: the feeling of falling, with no guide to where the gap is. */
+  drawStreaks(ctx, g, pal) {
+    if (this.s.reduceMotion) return;
+    if (!this.streaks) this.streaks = Array.from({ length: 14 }, (_, i) => ({ x: ((i * 97) % 340) + 10, len: 30 + ((i * 53) % 60), k: 0.7 + ((i * 29) % 10) / 10, o: (i * 211) % 1000 }));
+    const H = g.H;
+    ctx.save(); ctx.strokeStyle = pal.player; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+    for (const q of this.streaks) {
+      const y = H + 80 - (((g.scroll * q.k * 1.3 + q.o) % (H + 160)) + (H + 160)) % (H + 160);
+      ctx.globalAlpha = 0.05 + 0.06 * q.k;
+      ctx.beginPath(); ctx.moveTo(q.x, y); ctx.lineTo(q.x, y + q.len); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  slab(col, pal) {
+    const v = this.app.view, SW = 400, th = T.th;
+    return sprite(`slab|${col}|${pal.solid}`, SW, th, v.dpr * v.scale, 16, (c) => {
+      const body = (i = 1.5) => { c.beginPath(); c.roundRect(i, i, SW - 2 * i, th - 2 * i, th * 0.42); };
+      if (!pal.solid) { c.save(); c.shadowColor = col; c.shadowBlur = 12; body(); c.fillStyle = col; c.fill(); c.restore(); }
+      const gr = c.createLinearGradient(0, 0, 0, th);
+      if (pal.solid) { gr.addColorStop(0, col); gr.addColorStop(1, col); }
+      else { gr.addColorStop(0, lighten(col, 0.38)); gr.addColorStop(0.45, col); gr.addColorStop(1, lighten(col, -0.5)); }
+      body(); c.fillStyle = gr; c.fill();
+      if (!pal.solid) {
+        c.save(); body(); c.clip();
+        c.fillStyle = 'rgba(255,255,255,0.3)'; c.fillRect(0, 3, SW, 5);
+        c.fillStyle = 'rgba(255,255,255,0.5)';
+        for (let x = 26; x < SW; x += 44) { c.beginPath(); c.arc(x, th / 2 + 1, 2.6, 0, 6.3); c.fill(); }
+        c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(0, th * 0.72, SW, th);
+        c.restore();
+      }
+      c.lineWidth = pal.solid ? 3 : 2; c.strokeStyle = pal.solid ? '#ffffff' : lighten(col, 0.6); body(); c.stroke();
+    });
+  }
+
+  /** Walls slide in from both sides with a gap between them. */
+  drawRows(ctx, g, pal) {
+    const th = T.th;
+    for (const m of g.rows) {
+      if (m.y > g.H + th || m.y < -th) continue;
+      const col = pal.solid ? pal.threat : TIERS[(m.tier - 1) % TIERS.length].gem;
+      const sp = this.slab(col, pal);
+      if (m.gl > -8) { ctx.save(); ctx.translate(m.gl, m.y); ctx.scale(-1, 1); blit(ctx, sp, 0, -th / 2, 400, th); ctx.restore(); }
+      if (m.gr < W + 8) { ctx.save(); ctx.translate(m.gr, m.y); blit(ctx, sp, 0, -th / 2, 400, th); ctx.restore(); }
+      // an edge lights up when the orb skims it
+      if (g.state === 'play' && Math.abs(m.y - g.shipY) < th && m.minC < T.grazeC) {
+        const left = g.ship.x - m.gl < m.gr - g.ship.x, ex = left ? m.gl : m.gr;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.9;
+        const gd = glowDot(m.minC < T.perfectC ? pal.spark : pal.player);
+        ctx.drawImage(gd, ex - 26, m.y - 26, 52, 52);
         ctx.restore();
       }
     }
-    for (const r of this.fx.ripples) {
-      const t = r.t / 0.6, w = 40 + 60 * t * r.power + 20;
-      const lg = ctx.createLinearGradient(r.x - w, 0, r.x + w, 0);
-      lg.addColorStop(0, pal.threat + '00'); lg.addColorStop(0.5, pal.threat); lg.addColorStop(1, pal.threat + '00');
-      ctx.globalAlpha = (1 - t) * 0.6; ctx.fillStyle = lg; ctx.fillRect(r.x - w, y - 2, w * 2, 4);
-    }
-    ctx.globalAlpha = 1;
   }
 
-  drawShip(ctx, g, pal) {
-    const s = g.ship, y = g.shipY;
-    const tilt = Math.max(-0.3, Math.min(0.3, s.vx * 0.0006));
-    const sp = sprite(`ship|${pal.player}|${pal.bg}`, 44, 52, this.app.view.dpr * this.app.view.scale, 16, (c) => {
-      c.translate(22, 26);
-      const path = () => { c.beginPath(); c.moveTo(0, -22); c.lineTo(17, 15); c.lineTo(7, 10); c.lineTo(0, 17); c.lineTo(-7, 10); c.lineTo(-17, 15); c.closePath(); };
-      c.save(); c.shadowColor = pal.player; c.shadowBlur = 16; path(); c.fillStyle = pal.player; c.fill(); c.restore();
-      path(); const gr = c.createLinearGradient(0, -22, 0, 17); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.5, pal.player); gr.addColorStop(1, pal.player);
-      c.fillStyle = gr; c.fill();
-      c.lineWidth = 2; c.strokeStyle = '#ffffff'; c.globalAlpha = 0.9; path(); c.stroke();
-      c.globalAlpha = 1; c.fillStyle = pal.bg; c.beginPath(); c.moveTo(0, -8); c.lineTo(5, 6); c.lineTo(-5, 6); c.closePath(); c.fill();
-    });
-    ctx.save(); ctx.translate(s.x, y); ctx.rotate(tilt);
-    const f = 0.8 + 0.2 * Math.sin(this.phase * 40);
+  drawOrb(ctx, g, pal) {
+    const s = g.ship, y = g.shipY, v = this.app.view;
+    // comet tail: where the orb has been, carried upward by the fall
+    const tr = this.trail;
+    tr.push({ x: s.x, t: this.phase });
+    while (tr.length && this.phase - tr[0].t > 0.5) tr.shift();
+    const hot = g.mult > 1, tc = hot ? pal.spark : pal.player;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const spd = g.speed;
+    for (let i = 0; i < tr.length; i += 1) {
+      const a = this.phase - tr[i].t, k = 1 - a / 0.5;
+      ctx.globalAlpha = 0.5 * k * k;
+      const sz = 8 + 22 * k;
+      ctx.drawImage(glowDot(tc), tr[i].x - sz / 2, y - a * spd * 0.55 - sz / 2, sz, sz);
+    }
+    ctx.restore();
+    // glow halo + a slowly turning four-point star behind the orb
+    ctx.save(); ctx.translate(s.x, y);
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.9; ctx.drawImage(glowDot(pal.spark), -9, 10, 18, 26 * f);
-    ctx.globalAlpha = 0.45 + 0.4 * this.multPulse; ctx.drawImage(glowDot(g.mult > 1 ? pal.spark : pal.player), -22, 4, 44, 44);
+    ctx.globalAlpha = 0.55 + 0.35 * this.multPulse; ctx.drawImage(glowDot(tc), -34, -34, 68, 68);
+    ctx.globalAlpha = 0.5; ctx.rotate(this.phase * 0.9);
+    ctx.fillStyle = tc; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i % 2 ? 6 : 24; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    ctx.closePath(); ctx.fill();
     ctx.restore();
-    ctx.save(); ctx.translate(s.x, y); ctx.rotate(tilt);
-    blit(ctx, sp, -22, -26, 44, 52);
+    const sp = sprite(`orb|${pal.player}|${pal.spark}|${pal.solid}`, 30, 30, v.dpr * v.scale, 14, (c) => {
+      c.translate(15, 15);
+      c.save(); c.shadowColor = pal.player; c.shadowBlur = pal.solid ? 0 : 14; c.beginPath(); c.arc(0, 0, 12, 0, 6.3); c.fillStyle = pal.player; c.fill(); c.restore();
+      const gr = c.createRadialGradient(-4, -5, 1, 0, 0, 13);
+      gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, pal.player); gr.addColorStop(1, pal.solid ? pal.player : lighten(pal.player, -0.55));
+      c.beginPath(); c.arc(0, 0, 12, 0, 6.3); c.fillStyle = gr; c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#ffffff'; c.globalAlpha = 0.9; c.stroke();
+      c.globalAlpha = 0.9; c.fillStyle = '#fff'; c.beginPath(); c.ellipse(-4, -5, 3.2, 2, -0.6, 0, 6.3); c.fill();
+    });
+    ctx.save(); ctx.translate(s.x, y); ctx.rotate(Math.max(-0.3, Math.min(0.3, s.vx * 0.0005)));
+    blit(ctx, sp, -15, -15, 30, 30);
     ctx.restore();
-    // multiplier chip that rides with the ship, so you never have to look away from the action
+    // multiplier chip that rides with the orb, so you never look away from the action
     if (g.mult > 1) {
       const sc = 1 + 0.35 * this.multPulse;
-      ctx.save(); ctx.translate(s.x, y + 38); ctx.scale(sc, sc);
+      ctx.save(); ctx.translate(s.x, y + 32); ctx.scale(sc, sc);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = `900 17px ${FONT}`; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(5,8,24,0.75)'; ctx.lineJoin = 'round';
       ctx.strokeText(`×${g.mult}`, 0, 0);
@@ -310,46 +329,18 @@ export class PlayScene {
     }
   }
 
-  drawGems(ctx, g, pal) {
-    const dpr = this.app.view.dpr * this.app.view.scale;
-    for (const m of g.gems) {
-      if (m.age < 0) continue;
-      const col = pal.solid ? pal.threat : TIERS[m.color % TIERS.length].gem;
-      const dist = g.floorY - (m.y + m.h / 2), near = Math.max(0, Math.min(1, 1 - dist / 460));
-      // a soft shadow column and a mark on the floor tell you exactly where this gem will land
-      if (m.age > T.slide * 0.8) {
-        ctx.globalAlpha = 0.03 + 0.05 * near; ctx.fillStyle = col;
-        ctx.fillRect(m.x - m.hw, m.y + m.h / 2, m.hw * 2, Math.max(0, g.floorY - m.y - m.h / 2));
-        ctx.globalAlpha = 0.12 + 0.5 * near;
-        ctx.fillRect(m.x - m.hw, g.floorY - 2, m.hw * 2, 4);
-      }
-      ctx.globalAlpha = 1;
-      const k = Math.min(1, m.age / 0.2), e = 1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2);
-      const sc = 0.45 + 0.55 * e;
-      const sp = gemSprite(m.ch, m.w, m.h, col, pal, dpr);
-      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(m.rot); ctx.scale(sc, sc);
-      blit(ctx, sp, -m.w / 2, -m.h / 2, m.w, m.h);
-      if (m.kind === 'split' && !m.splitDone && m.y > m.splitY - 170) {   // a crack shows it is about to split
-        const a = Math.min(1, (m.y - (m.splitY - 170)) / 140);
-        ctx.globalAlpha = 0.35 + 0.65 * a; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.2; ctx.lineJoin = 'round';
-        ctx.beginPath(); ctx.moveTo(0, -m.h / 2 + 3); ctx.lineTo(-4, -m.h * 0.18); ctx.lineTo(4, 0); ctx.lineTo(-3, m.h * 0.2); ctx.lineTo(0, m.h / 2 - 3); ctx.stroke();
-      }
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  /** On death the frame freezes and the gem that got you is ringed, so you always see exactly what hit you. */
+  /** On death the frame freezes and the wall edge that got you is lit, so you always see exactly what hit you. */
   drawKiller(ctx, g, pal) {
     const k = g.result && g.result.killer;
     if (!k) return;
-    const p = (g.deadT * 1.6) % 1, base = Math.max(k.w, k.h) * 0.62;
+    const p = (g.deadT * 1.6) % 1;
     ctx.save();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.shadowColor = '#ffffff'; ctx.shadowBlur = pal.solid ? 0 : 12;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.shadowColor = '#ffffff'; ctx.shadowBlur = pal.solid ? 0 : 12;
     ctx.globalAlpha = Math.min(1, g.deadT * 6);
-    ctx.beginPath(); ctx.roundRect(k.x - k.w / 2 - 5, k.y - k.h / 2 - 5, k.w + 10, k.h + 10, 20); ctx.stroke();
+    const ex = k.side < 0 ? k.gl : k.gr;
+    ctx.beginPath(); ctx.moveTo(ex, k.y - k.th / 2 - 4); ctx.lineTo(ex, k.y + k.th / 2 + 4); ctx.stroke();
     ctx.globalAlpha = (1 - p) * 0.7; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(k.x, k.y, base + p * 34, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(k.x, g.shipY, 22 + p * 34, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
   }
 
@@ -405,8 +396,8 @@ export class PlayScene {
       ctx.save(); ctx.textAlign = 'center'; ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.phase * 3);
       ctx.font = `800 14px ${FONT}`; ctx.fillStyle = pal.text;
       const tap = this.s.controlMode === 'tap';
-      ctx.fillText(tap ? 'HOLD THE LEFT OR RIGHT SIDE' : 'DRAG ANYWHERE TO MOVE', W / 2, g.shipY - 110);
-      ctx.fillStyle = pal.spark; ctx.fillText('SLIP THROUGH THE GAP · GRAZE FOR POINTS', W / 2, g.shipY - 90);
+      ctx.fillText(tap ? 'HOLD THE LEFT OR RIGHT SIDE' : 'DRAG ANYWHERE TO STEER', W / 2, g.shipY + 70);
+      ctx.fillStyle = pal.spark; ctx.fillText('FALL THROUGH THE GAPS · SKIM THE EDGES', W / 2, g.shipY + 92);
       ctx.restore();
     }
   }
@@ -438,7 +429,7 @@ export class PlayScene {
         const b = this.tierBanner;
         const sub = [b.note || 'Faster gems'];
         if (b.lane < b.prevLane) sub.push(`Gaps shrink ${Math.round(b.prevLane)} → ${Math.round(b.lane)}`);
-        punch(b, h * 0.33, 46, `LEVEL ${b.tier}`, b.color, sub);
+        punch(b, h * 0.56, 46, `LEVEL ${b.tier}`, b.color, sub);
       }
       if (this.bestBanner) punch(this.bestBanner, this.game.counterY + 118, 26, 'NEW BEST!', pal.spark, []);
     }
@@ -446,4 +437,8 @@ export class PlayScene {
 }
 
 function easeOutBack(t) { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+function lighten(hex, amt) {
+  const n = parseInt(hex.slice(1), 16), t = amt < 0 ? 0 : 255, k = Math.abs(amt), c = (v) => Math.round(v + (t - v) * k);
+  return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`;
+}
 function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }

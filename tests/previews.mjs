@@ -41,7 +41,7 @@ async function startRun(page, daily = false) {
 }
 // a death on the spot: drop a gem on the ship, optionally with a pre-set score / stats
 const dieWith = (page, o) => page.evaluate((o) => {
-  const g = __ss.play.game; Object.assign(g, o); g.debugDrop('8', g.ship.x, g.shipY - 30);
+  const g = __ss.play.game; g.rows.length = 0; g.nextRowAt = 1e9; Object.assign(g, o); g.debugRow(g.ship.x + 300, 60, g.shipY);
 }, o);
 
 for (const [w, h, tag] of [[393, 852, ''], [430, 932, '-430'], [360, 740, '-360']]) {
@@ -61,16 +61,16 @@ for (const [w, h, tag] of [[393, 852, ''], [430, 932, '-430'], [360, 740, '-360'
   // a multiplier moment: wait for a fresh multiplier pulse
   if (await playUntil(page, () => __ss.play.multPulse > 0.8 && __ss.play.game.mult >= 3 ? true : __ss.play.game.state === 'dead' ? 'dead' : false, 500)) await shot(page, `multiplier${tag}`);
   // a level change: push the score to the edge of level 2 and let a graze (or the clear bonus) tip it over
-  await page.evaluate(() => { const g = __ss.play.game; if (g.state === 'play') g.score = Math.max(g.score, 18); });
+  await page.evaluate(() => { const g = __ss.play.game; if (g.state === 'play') g.score = Math.max(g.score, 8); });
   if (await playUntil(page, () => __ss.play.tierBanner && __ss.play.tierBanner.t > 0.3 ? true : __ss.play.game.state === 'dead' ? 'dead' : false, 300)) await shot(page, `level-up${tag}`);
   // game over: so close
   await page.evaluate(() => { const p = __ss.play; if (p.game.state === 'dead') p.restart(); });
   await botOn(page); await wait(page, 100);
-  await dieWith(page, { score: 37, prevBest: 40, best: 40, grazes: 9, perfects: 2, bestMult: 5, tier: 2 });
+  await dieWith(page, { score: 17, prevBest: 20, best: 20, grazes: 9, perfects: 2, bestMult: 5, tier: 2 });
   await wait(page, 1200);
   await shot(page, `gameover-so-close${tag}`);
   await page.mouse.click(w / 2, h * 0.4); await wait(page, 200);
-  await dieWith(page, { score: 56, prevBest: 40, best: 40, grazes: 21, perfects: 5, bestMult: 8, tier: 3 });
+  await dieWith(page, { score: 34, prevBest: 20, best: 20, grazes: 21, perfects: 5, bestMult: 8, tier: 3 });
   await wait(page, 1500);
   await shot(page, `gameover-new-best${tag}`);
   if (!tag) {

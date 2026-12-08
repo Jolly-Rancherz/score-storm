@@ -211,7 +211,7 @@ export class MenuScene {
     }
     ctx.textAlign = 'center'; ctx.font = `800 ${Math.max(11, Math.round(this.cw * 0.25))}px ${FONT}`;
     ctx.fillStyle = 'rgba(234,242,255,0.6)';
-    const tag = 'YOUR SCORE IS THE ENEMY';
+    const tag = 'FALL THROUGH THE STORM';
     if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '3px';
     ctx.fillText(tag, v.cssW / 2, this.titleBottom + this.cw * 0.7);
     if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';

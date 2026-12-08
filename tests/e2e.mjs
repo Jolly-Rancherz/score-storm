@@ -44,8 +44,8 @@ async function bot(page, skill, seed = 3) {
 }
 // die on the spot, with a chosen score and best
 const die = (page, score, prev = 0, extra = {}) => page.evaluate(([s, p, ex]) => {
-  const g = __ss.play.game; g.gems.length = 0; g.waves.length = 0; g.nextWaveAt = 1e9; Object.assign(g, { score: s, prevBest: p, best: p }, ex);
-  g.debugDrop('5', g.ship.x, g.shipY - 30); g.update(0.02);
+  const g = __ss.play.game; g.rows.length = 0; g.nextRowAt = 1e9; Object.assign(g, { score: s, prevBest: p, best: p }, ex);
+  g.debugRow(g.ship.x + 300, 60, g.shipY); g.update(0.02);
 }, [score, prev, extra]).then(() => page.waitForTimeout(1000));
 
 for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
@@ -69,8 +69,8 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   let s = await st(page);
   ok(s.scene === 'play' && s.state === 'play', 'Play starts a run instantly');
   const info = await page.evaluate(() => ({ x: __ss.play.game.ship.x, scale: __ss.view.scale, H: __ss.play.game.H, sy: __ss.play.game.shipY, cy: __ss.play.game.counterY }));
-  ok(info.sy < info.H - 40 && info.cy > 20 && info.cy < 90, `ship row (${info.sy.toFixed(0)}) and counter row (${info.cy.toFixed(0)}) sit on screen in a ${info.H.toFixed(0)}-high world`);
-  await page.evaluate(() => { const g = __ss.play.game; g.nextWaveAt = 1e9; });
+  ok(info.sy > 150 && info.sy < info.H * 0.45 && info.cy > 20 && info.cy < 90, `orb row (${info.sy.toFixed(0)}) and counter row (${info.cy.toFixed(0)}) sit on screen in a ${info.H.toFixed(0)}-high world`);
+  await page.evaluate(() => { const g = __ss.play.game; g.nextRowAt = 1e9; });
   await drag(page, 100, 160, 600);
   await page.waitForTimeout(250);
   const x1 = await page.evaluate(() => __ss.play.game.ship.x);
@@ -87,27 +87,27 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   await page.evaluate(() => __ss.play.restart());
   await bot(page, 'skilled', 11);
   await page.waitForTimeout(6500);
-  const live = await page.evaluate(() => { const g = __ss.play.game; return { state: g.state, score: g.score, t: g.time, grazes: g.grazes, gems: g.gems.length }; });
+  const live = await page.evaluate(() => { const g = __ss.play.game; return { state: g.state, score: g.score, t: g.time, grazes: g.grazes, gems: g.rows.length }; });
   ok(live.t > 3 || live.state === 'dead', `a bot-driven run progresses (t=${live.t.toFixed(1)}s, score ${live.score}, grazes ${live.grazes})`);
 
   // death, result text and restart
   await page.evaluate(() => { const p = __ss.play; if (p.game.state === 'dead') p.restart(); });
-  await die(page, 37, 40, { grazes: 9, perfects: 2, bestMult: 5, tier: 2 });
+  await die(page, 17, 20, { grazes: 9, perfects: 2, bestMult: 5, tier: 2 });
   s = await st(page);
   ok(s.state === 'dead', 'a gem hit ends the run');
   const res = await page.evaluate(() => ({ vis: !document.getElementById('result').hidden, head: resHead.textContent, msg: resMsg.textContent, sub: resSub.textContent, hl: resHl.textContent, next: resNext.textContent, score: resScore.textContent }));
   ok(res.vis && res.head === 'SO CLOSE!' && res.msg === '3 more for a new best', `result: "${res.head}" / "${res.msg}"`);
-  ok(/Level 2 · 13 more for Level 3/.test(res.sub), `level progress: "${res.sub}"`);
+  ok(/Level 2 · 8 more for Level 3/.test(res.sub), `level progress: "${res.sub}"`);
   ok(/×5/.test(res.hl) && /9/.test(res.hl) && /2/.test(res.hl), `highlights: ${res.hl}`);
   ok(/Next badge/.test(res.next), `next badge line: "${res.next}"`);
-  ok(res.score === '37', 'score shown and run saved');
+  ok(res.score === '17', 'score shown and run saved');
   const rest = await page.evaluate(() => { const t0 = performance.now(); const r = document.getElementById('stage').getBoundingClientRect(); __ss.play.onPointerDown({ pointerId: 77, clientX: r.left + 100, clientY: 400 }); return { ms: performance.now() - t0, state: __ss.play.game.state, vis: !document.getElementById('result').hidden, score: __ss.play.game.score }; });
   ok(await page.evaluate(() => !document.getElementById('hud').hidden && document.getElementById('btnPause').getBoundingClientRect().width > 0), 'pause button is back after restarting');
   ok(rest.state === 'play' && !rest.vis && rest.score === 0 && rest.ms < 30, `one tap restarts instantly (${rest.ms.toFixed(1)} ms)`);
   const guard = await page.evaluate(() => {
     const p = __ss.play, r = document.getElementById('stage').getBoundingClientRect();
     p.onPointerDown({ pointerId: 5, clientX: r.left + 150, clientY: 500 });
-    const g = p.game; g.gems.length = 0; g.waves.length = 0; g.nextWaveAt = 1e9; g.debugDrop('1', g.ship.x, g.shipY - 30); p.update(0.05);
+    const g = p.game; g.rows.length = 0; g.nextRowAt = 1e9; g.debugRow(g.ship.x + 300, 60, g.shipY); p.update(0.05);
     const dead = g.state;
     p.onPointerDown({ pointerId: 5, clientX: r.left + 150, clientY: 500 });
     const still = g.state;
@@ -118,12 +118,12 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   ok(guard[0] === 'dead' && guard[1] === 'dead' && guard[2] === 'play', 'a thumb already down at death does not skip the result; a fresh tap restarts');
   // events: tiers, milestones, the instant best
   const ev = await page.evaluate(() => {
-    const g = __ss.play.game; g.nextWaveAt = 1e9; g.gems.length = 0; g.waves.length = 0; g.prevBest = 30; g.best = 30;
-    g.score = 19; g.addScore(1); const a = g.drain().map((e) => e.type);
-    g.score = 29; g.addScore(2); const c = g.drain().map((e) => e.type);
-    return { a, c, tier: g.tier };
+    const g = __ss.play.game; g.nextRowAt = 1e9; g.rows.length = 0; g.prevBest = 30; g.best = 30;
+    g.score = 9; g.addScore(1); const a = g.drain().map((e) => e.type); const t1 = g.tier;
+    g.score = 28; g.addScore(3); const c = g.drain().map((e) => e.type);
+    return { a, c, tier: t1 };
   });
-  ok(ev.a.includes('tier') && ev.tier === 2, 'reaching 20 starts Level 2');
+  ok(ev.a.includes('tier') && ev.tier === 2, 'reaching 10 starts Level 2 ' + JSON.stringify(ev));
   ok(ev.c.includes('beat') && ev.c.includes('milestone'), 'passing your best fires the instant NEW BEST (and the 25 milestone here)');
   await page.evaluate(() => __ss.play.restart());
   // --- pause
@@ -145,10 +145,10 @@ console.log('\n=== upgrade from a 0.1.0 save ===');
   const { ctx, page } = await open(393, 852, OLD);
   await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(150);
   const d = await page.evaluate(() => ({ best: hBest.textContent, d: JSON.parse(localStorage.getItem('scorestorm.v1')), pal: document.documentElement.dataset.palette }));
-  ok(d.best === '0' && d.d.v === 2 && d.d.legacyBest === 42 && d.d.runs === 23 && d.d.stats.time === 1830 && d.d.badges.first === 1, 'old best moved to legacyBest; runs, time and badges kept');
+  ok(d.best === '0' && d.d.v === 3 && d.d.legacyBest === 42 && d.d.runs === 23 && d.d.stats.time === 1830 && d.d.badges.first === 1, 'old best moved to legacyBest; runs, time and badges kept');
   ok(d.pal === 'contrast', 'old settings still apply');
   await page.tap('#btnStats', { force: true }); await page.waitForTimeout(200);
-  ok(/old best of 42/.test(await page.evaluate(() => statsBody.textContent)), 'stats screen explains the fresh scores and keeps the old best');
+  ok(/earlier versions \(42\)/.test(await page.evaluate(() => statsBody.textContent)), 'stats screen explains the fresh scores and keeps the old best');
   await page.tap('#btnStatsDone', { force: true });
   await page.click('#btnPlay', { force: true }); await page.waitForTimeout(100);
   await die(page, 14, 0, { grazes: 4, perfects: 1, bestMult: 3, tier: 1 });
@@ -184,7 +184,7 @@ console.log('\n=== settings ===');
   await page.click('#btnPlay', { force: true });
   const sp = await page.evaluate(() => { const g = __ss.play.game; return { mul: g.speedMul, calm: __ss.play.fx.calm, noShake: __ss.play.fx.noShake }; });
   ok(sp.mul === 0.65 && sp.calm && sp.noShake, 'game speed 65%, reduced motion and no-shake reach the game');
-  await page.evaluate(() => { const g = __ss.play.game; g.nextWaveAt = 1e9; g.ship.x = g.ship.targetX = 180; });
+  await page.evaluate(() => { const g = __ss.play.game; g.nextRowAt = 1e9; g.ship.x = g.ship.targetX = 180; });
   await page.mouse.move(350, 600); await page.mouse.down(); await page.waitForTimeout(350);
   const xr = await page.evaluate(() => __ss.play.game.ship.x);
   await page.mouse.up();
@@ -193,9 +193,9 @@ console.log('\n=== settings ===');
   await page.mouse.up();
   ok(xr > 180 + 60, `hold-right moves ship right (${xr.toFixed(0)})`);
   ok(xl < xr - 60, `hold-left moves ship left (${xl.toFixed(0)})`);
-  // slow mode really gives you more time: a wave takes 1/0.65 as long to arrive
-  const arr = await page.evaluate(() => { const g = __ss.play.game; const run = (m) => { const q = new g.constructor({ H: 780, shipY: 680, seed: 4, speedMul: m }); q.step(0.5); for (let i = 0; i < 60; i++) q.step(1 / 60); return q.waves[0].arrAbs - q.waves[0].spawnT; }; return [run(1), run(0.65)]; });
-  ok(near(arr[1] / arr[0], 1 / 0.65, 0.01), 'slow mode stretches the arrival time by 1/0.65');
+  // slow mode really gives you more time: the first gate takes longer to arrive
+  const arr = await page.evaluate(() => { const g = __ss.play.game; const run = (m) => { const q = new g.constructor({ H: 780, seed: 4, speedMul: m }); for (let i = 0; i < 1200 && !(q.rows[0] && q.rows[0].y <= q.shipY); i++) q.step(1 / 60); return q.time; }; return [run(1), run(0.65)]; });
+  ok(arr[1] > arr[0] * 1.3, `slow mode gives more time (${arr[0].toFixed(1)} s vs ${arr[1].toFixed(1)} s to the first gate)`);
   await page.reload({ waitUntil: 'load' });
   const persisted = await page.evaluate(() => ({ s: __ss.store.settings, pal: document.documentElement.dataset.palette, rm: document.documentElement.classList.contains('rm') }));
   ok(persisted.s.palette === 'contrast' && persisted.s.largeText && persisted.s.leftHanded && persisted.s.reduceMotion && persisted.s.reduceShake && persisted.s.gameSpeed === 0.65 && persisted.s.controlMode === 'tap' && Math.abs(persisted.s.masterVol - 0.3) < 0.01 && persisted.s.haptics === false, 'all settings persist after reload');
@@ -227,7 +227,7 @@ console.log('\n=== scores, daily, stats ===');
   await page.click('#btnDaily', { force: true }); await page.waitForTimeout(100);
   const seed = await page.evaluate(() => [__ss.play.game.seed, __ss.play.game.daily]);
   ok(seed[1] === true && seed[0] === seedFromKey(dateKey()), 'daily run uses the date seed');
-  const lay = () => page.evaluate(() => { const g = __ss.play.game; g.reset(g.seed); for (let i = 0; i < 40; i++) g.step(1 / 60); return g.waves[0].doorC; });
+  const lay = () => page.evaluate(() => { const g = __ss.play.game; g.reset(g.seed); for (let i = 0; i < 40; i++) g.step(1 / 60); return g.rows[0].baseC; });
   const layout1 = await lay();
   await die(page, 30, 0);
   d = await page.evaluate(() => ({ best: __ss.store.best, db: __ss.store.dailyBest(), tag: resTag.textContent }));
@@ -278,7 +278,7 @@ console.log('\n=== performance ===');
       if (g.state !== 'play') { __ss.play.restart(); g.score = 700; g.tier = 8; }
       await new Promise((r) => requestAnimationFrame(r));
     }
-    return { frames: __ss.perf.frames, avg: __ss.perf.sum / __ss.perf.frames, worst: __ss.perf.worst, upd: __ss.perf.upd / __ss.perf.frames, ren: __ss.perf.ren / __ss.perf.frames, particles: __ss.play.fx.p.length, gems: g.gems.length };
+    return { frames: __ss.perf.frames, avg: __ss.perf.sum / __ss.perf.frames, worst: __ss.perf.worst, upd: __ss.perf.upd / __ss.perf.frames, ren: __ss.perf.ren / __ss.perf.frames, particles: __ss.play.fx.p.length, gems: g.rows.length };
   });
   console.log('  perf', JSON.stringify(perf));
   ok(perf.upd + perf.ren < 8, `CPU cost per frame ${(perf.upd + perf.ren).toFixed(1)} ms (update ${perf.upd.toFixed(2)} + draw ${perf.ren.toFixed(2)}); headless pacing ${(1000 / perf.avg).toFixed(0)} fps`);
