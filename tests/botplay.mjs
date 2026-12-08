@@ -13,16 +13,15 @@ async function one(w, h, skill, seed) {
   await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(150);
   await page.click('#btnPlay', { force: true });
   await page.evaluate(async ([skill, seed]) => {
-    const { Bot } = await import('/tools/bot.mjs'); const bt = new Bot(skill, seed), p = __ss.play;
-    p.steer = (dt) => { p.game.setTarget(bt.next(p.game, dt)); };
+    const { Bot } = await import('/tools/bot.mjs'); __ss.play.auto = new Bot(skill, seed);
   }, [skill, seed]);
   const t0 = Date.now(); let r;
-  while (Date.now() - t0 < 45000) { await page.waitForTimeout(250); r = await page.evaluate(() => { const g = __ss.play.game; return { dead: g.state === 'dead', score: g.score, t: g.time, tier: g.tier, grazes: g.grazes }; }); if (r.dead) break; }
+  while (Date.now() - t0 < 45000) { await page.waitForTimeout(250); r = await page.evaluate(() => { const g = __ss.play.game; return { dead: g.state === 'dead', score: g.score, t: g.time, tier: g.tier, shells: g.shellsEarned, cracks: g.cracks }; }); if (r.dead) break; }
   await ctx.close();
   return { w, skill, ...r, errs: errs.length };
 }
 const jobs = [];
-for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) for (const [skill, seed] of [['novice', 1], ['novice', 2], ['average', 3], ['skilled', 4]]) jobs.push(one(w, h, skill, seed));
+for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) for (const [skill, seed] of [['novice', 1], ['casual', 2], ['skilled', 3], ['expert', 4]]) jobs.push(one(w, h, skill, seed));
 const out = await Promise.all(jobs);
-for (const r of out) console.log(`${String(r.w).padEnd(4)} ${r.skill.padEnd(8)} ${r.dead ? 'died' : 'alive'} at ${r.t.toFixed(1)}s score ${r.score} level ${r.tier} grazes ${r.grazes} errors ${r.errs}`);
+for (const r of out) console.log(`${String(r.w).padEnd(4)} ${r.skill.padEnd(8)} ${r.dead ? 'died' : 'alive'} at ${r.t.toFixed(1)}s score ${r.score} level ${r.tier} shells ${r.shells} cracks ${r.cracks} errors ${r.errs}`);
 await b.close(); srv.close();

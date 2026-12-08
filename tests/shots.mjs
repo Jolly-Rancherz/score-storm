@@ -19,7 +19,7 @@ await page.evaluate(async (skill) => {
   const { Bot } = await import('/tools/bot.mjs');
   const bot = new Bot(skill, 5);
   const play = __ss.play;
-  play.steer = (dt) => { play.game.setTarget(bot.next(play.game, dt)); };
+  play.auto = bot;
   window.__log = [];
   const g = play.game;
   const orig = g.emit.bind(g);

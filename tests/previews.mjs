@@ -23,8 +23,7 @@ const wait = (page, ms) => page.waitForTimeout(ms);
 async function botOn(page, skill = 'skilled', seed = 5) {
   await page.evaluate(async ([skill, seed]) => {
     const { Bot } = await import('/tools/bot.mjs');
-    const bot = new Bot(skill, seed), play = __ss.play;
-    play.steer = (dt) => { play.game.setTarget(bot.next(play.game, dt)); };
+    __ss.play.auto = new Bot(skill, seed);
   }, [skill, seed]);
 }
 async function playUntil(page, pred, max = 300) {
@@ -39,9 +38,9 @@ async function playUntil(page, pred, max = 300) {
 async function startRun(page, daily = false) {
   await page.click(daily ? '#btnDaily' : '#btnPlay', { force: true }); await wait(page, 200);
 }
-// a death on the spot: drop a gem on the ship, optionally with a pre-set score / stats
+// a death on the spot, optionally with a pre-set score / stats
 const dieWith = (page, o) => page.evaluate((o) => {
-  const g = __ss.play.game; g.rows.length = 0; g.nextRowAt = 1e9; Object.assign(g, o); g.debugRow(g.ship.x + 300, 60, g.shipY);
+  const p = __ss.play, g = p.game; p.auto = null; Object.assign(g, o); __ss.store.data.best = o.prevBest; g.ball.shells = 0; g.debugHit();
 }, o);
 
 for (const [w, h, tag] of [[393, 852, ''], [430, 932, '-430'], [360, 740, '-360']]) {
@@ -58,19 +57,28 @@ for (const [w, h, tag] of [[393, 852, ''], [430, 932, '-430'], [360, 740, '-360'
   await startRun(page); await botOn(page);
   await playUntil(page, () => __ss.play.game.time > 5.5 ? true : __ss.play.game.state === 'dead' ? 'dead' : false);
   await shot(page, `gameplay${tag}`);
-  // a multiplier moment: wait for a fresh multiplier pulse
-  if (await playUntil(page, () => __ss.play.multPulse > 0.8 && __ss.play.game.mult >= 3 ? true : __ss.play.game.state === 'dead' ? 'dead' : false, 500)) await shot(page, `multiplier${tag}`);
-  // a level change: push the score to the edge of level 2 and let a graze (or the clear bonus) tip it over
-  await page.evaluate(() => { const g = __ss.play.game; if (g.state === 'play') g.score = Math.max(g.score, 8); });
+  // a PERFECT bounce, caught right as its words pop
+  const revive = () => page.evaluate(() => { __ss.play.restart(); });
+  await revive(); await botOn(page, 'expert', 7);
+  if (await playUntil(page, () => __ss.play.fxs.pop.some((q) => q.str.startsWith('PERFECT') && q.life > q.max - 0.2) ? true : __ss.play.game.state === 'dead' ? 'dead' : false, 900)) await shot(page, `perfect${tag}`);
+  // a full set of shells: grant 2 and catch the third growing from a glow bit or a perfect run
+  await revive(); await botOn(page, 'expert', 9);
+  await page.evaluate(() => { const g = __ss.play.game; if (g.ball.shells < 2) { while (g.ball.shells < 2) g.gainShell('bit'); g.drain(); } });
+  if (await playUntil(page, () => __ss.play.game.ball.shells === 3 && __ss.play.grow < 0.6 ? true : __ss.play.game.state === 'dead' ? 'dead' : false, 600)) await shot(page, `shells${tag}`);
+  // a level change: push the score to the edge of level 2 and let the next bounce tip it over
+  await revive(); await botOn(page, 'expert', 11);
+  await page.evaluate(() => { const g = __ss.play.game; if (g.state === 'play' && g.score < 9) g.score = 9; });
   if (await playUntil(page, () => __ss.play.tierBanner && __ss.play.tierBanner.t > 0.3 ? true : __ss.play.game.state === 'dead' ? 'dead' : false, 300)) await shot(page, `level-up${tag}`);
   // game over: so close
   await page.evaluate(() => { const p = __ss.play; if (p.game.state === 'dead') p.restart(); });
   await botOn(page); await wait(page, 100);
-  await dieWith(page, { score: 17, prevBest: 20, best: 20, grazes: 9, perfects: 2, bestMult: 5, tier: 2 });
+  await wait(page, 1800);
+  await dieWith(page, { score: 17, prevBest: 20, best: 20, grazes: 9, perfects: 2, bestMult: 3, tier: 2, shellsEarned: 2 });
   await wait(page, 1200);
   await shot(page, `gameover-so-close${tag}`);
   await page.mouse.click(w / 2, h * 0.4); await wait(page, 200);
-  await dieWith(page, { score: 34, prevBest: 20, best: 20, grazes: 21, perfects: 5, bestMult: 8, tier: 3 });
+  await wait(page, 1800);
+  await dieWith(page, { score: 34, prevBest: 20, best: 20, grazes: 21, perfects: 5, bestMult: 4, tier: 3, shellsEarned: 3 });
   await wait(page, 1500);
   await shot(page, `gameover-new-best${tag}`);
   if (!tag) {

@@ -1,7 +1,7 @@
 {
   "name": "Score Storm",
   "short_name": "Score Storm",
-  "description": "You are falling. Steer through the gaps in the walls, skim the edges for points, climb the levels.",
+  "description": "Tap to hop between spiked walls. Glow bits grow see-through shells that save you from a spike. Bounce close for PERFECTs, climb the levels.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

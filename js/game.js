@@ -1,51 +1,60 @@
-// Score Storm 0.3: pure game simulation (no DOM, canvas or audio) so a bot can play it in Node for tuning.
+// Score Storm 0.4 "Shell Bounce": pure game simulation (no DOM, canvas or audio) so bots can play it in Node.
 //
-// You are a glowing orb in free fall. The world scrolls upward past you; walls slide in from the left and the
-// right with a gap between them, and you steer sideways to fall through. Each gap you pass is a point, and
-// skimming past a wall edge pays a bonus that grows with a multiplier. Every level (stepped by score) makes
-// the fall faster and the gaps tighter, and adds new behaviour: swaying gaps, closing walls, double gates.
+// A glowing ball falls down a shaft between two spiked walls, bouncing from wall to wall on its own. One tap
+// is a small hop, which lets you choose where on the wall you bounce. You start with no spare lives: glow bits
+// (and 3 PERFECT bounces in a row) wrap a see-through shell around the ball. Each shell saves you from one
+// spike, but it also makes the ball bigger, so every spike is closer. Levels (stepped by score) add speed,
+// more and longer spikes, spiky blocks in the middle and spikes that slide along the wall.
 import { mulberry32 } from './rng.js';
 
 export const W = 360;
-export const XL = 0, XR = 360;
+export const WL = 26, WR = 334;            // inner edges of the two walls
 export const T = {
-  r: 8,                                   // hit radius of the orb (the drawn orb is bigger, so every death is your own fault)
-  th: 30,                                 // wall thickness
-  playerFrac: 0.3,                        // how far down the screen the orb sits
-  grazeC: 28, closeC: 16, perfectC: 7,    // graze bands: gap between orb and wall edge, in world units
-  maxStreak: 14, reachSpeed: 480,
-  slowScale: 0.45, slowTime: 0.2,
-  settle: 95, settleLen: 170,             // swaying and closing walls are frozen for good this close to the orb
+  r0: 11, shellR: 5, maxShells: 3,         // ball radius grows by shellR per shell
+  spikeD: 15, hitD: 10, spikeTrim: 3,      // drawn spike depth, collision depth, forgiving trim at each end
+  g: 1150, hop: 330,                       // gravity and hop speed
+  perfectC: 9, closeC: 22,                 // bounce grades: gap between ball and the nearest spike, world units
+  inv: 0.8, growInv: 0.25,                 // safety blink after a crack, and a tiny grace when the ball grows
+  playerFrac: 0.36,                        // where the ball sits on screen
+  pickR: 15,                               // soft "vacuum" on glow bits
+  blockR: 15,
+  slowScale: 0.5, slowTime: 0.18,
+  safeStart: 640,                          // no spikes this far into the shaft: the first seconds are free
 };
+export const rOf = (shells) => T.r0 + T.shellR * shells;
 export const GRADES = [
-  { id: 'perfect', label: 'PERFECT', c: T.perfectC, base: 5 },
-  { id: 'close', label: 'CLOSE', c: T.closeC, base: 3 },
-  { id: 'graze', label: 'GRAZE', c: T.grazeC, base: 1 },
+  { id: 'perfect', label: 'PERFECT', c: T.perfectC, base: 3 },
+  { id: 'close', label: 'CLOSE', c: T.closeC, base: 1 },
 ];
-export const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000];
+export const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000];
 
 // ---- levels ---------------------------------------------------------------------------------------
 const TIER_START = [0, 0, 10, 25, 50, 90, 140, 200];
-export function tierStart(tier) { return tier <= 7 ? TIER_START[tier] : 200 + 100 * (tier - 7); }
+export function tierStart(tier) { return tier <= 7 ? TIER_START[tier] : 200 + 60 * (tier - 7); }
 export function tierOf(score) { let t = 1; while (score >= tierStart(t + 1)) t++; return t; }
-const LANE = [0, 120, 110, 101, 94, 88, 83, 78];
-const SPEED = [0, 225, 255, 285, 315, 345, 375, 405];
-const EVERY = [0, 1.25, 1.15, 1.06, 0.98, 0.91, 0.85, 0.8];
+const VX = [0, 230, 240, 250, 258, 266, 274, 282];
+const VT = [0, 230, 245, 262, 276, 290, 304, 318];
+const GMIN = [0, 125, 115, 107, 100, 95, 90, 87];
+const SMIN = [0, 70, 80, 90, 100, 108, 116, 124];
+const PSPIKE = [0, 0.72, 0.78, 0.83, 0.87, 0.9, 0.92, 0.94];
 export function tierParams(tier) {
-  const over = Math.max(0, tier - 7);
+  const t = Math.min(tier, 7), over = Math.max(0, tier - 7);
+  const gmin = Math.max(84, GMIN[t] - 1.5 * over);   // never below 84: a 3-shell ball (52 wide) always fits
+  const smin = Math.min(200, SMIN[t] + 9 * over);
   return {
     tier,
-    lane: tier <= 7 ? LANE[tier] : Math.max(60, 78 - 2 * over),          // the gap you must fall through
-    speed: tier <= 7 ? SPEED[tier] : Math.min(540, 405 + 15 * over),       // how fast the walls rush up
-    every: tier <= 7 ? EVERY[tier] : Math.max(0.6, 0.8 - 0.02 * over),     // seconds between gates
-    swayP: tier < 2 ? 0 : Math.min(0.6, 0.3 + 0.08 * (tier - 2)),          // chance of a swaying gap
-    pinchP: tier < 3 ? 0 : Math.min(0.6, 0.3 + 0.08 * (tier - 3)),         // chance of walls that close in
-    pairP: tier < 4 ? 0 : Math.min(0.55, 0.25 + 0.06 * (tier - 4)),        // chance a second gate follows right behind
-    shift: Math.min(240, 100 + 20 * tier),                                  // most the gap may move from the last one
+    vx: Math.min(330, VX[t] + 8 * over),                 // sideways speed
+    vt: Math.min(400, VT[t] + 11 * over),                 // falling speed
+    gmin, gmax: gmin * 1.45,                              // spike-free stretch of wall (always fits a 3-shell ball)
+    smin, smax: smin * 1.8 + 40,                           // length of a spike strip
+    pSpike: Math.min(0.97, PSPIKE[t] + 0.01 * over),
+    nearBits: Math.min(0.65, 0.3 + 0.07 * (tier - 1)),   // share of glow bits tucked right next to a spike
+    blockP: tier < 4 ? 0 : Math.min(0.75, 0.3 + 0.06 * (tier - 4)),
+    moveP: tier < 5 ? 0 : Math.min(0.5, 0.25 + 0.05 * (tier - 5)),
   };
 }
-const FEATURE_TEXT = { 2: 'Swaying gaps', 3: 'Closing walls', 4: 'Double gates' };
-export function tierNote(tier) { return FEATURE_TEXT[tier] || (tier > 2 ? 'Tighter gaps, faster fall' : ''); }
+const FEATURE_TEXT = { 2: 'Glow bits by the spikes', 3: 'Faster fall', 4: 'Spiky blocks', 5: 'Sliding spikes', 6: 'Narrow safe spots' };
+export function tierNote(tier) { return FEATURE_TEXT[tier] || 'Faster and tighter'; }
 
 export function resultMessage(r) {
   const pts = (n) => `${n} point${n === 1 ? '' : 's'}`;
@@ -56,7 +65,7 @@ export function resultMessage(r) {
   if (r.newBest) lines.push(r.prevBest > 0 ? `${pts(r.score - r.prevBest)} past your old best!` : `Now beat ${r.score}!`);
   else if (r.prevBest > 0 && toBest === 0) lines.push('Tied your best!');
   else if (r.prevBest === 0) lines.push('Score a point to set your first best');
-  else lines.push(`${toBest} more for a new best`);
+  else lines.push(`${toBest} off your best`);
   lines.push(`Level ${r.tier} · ${toTier} more for Level ${r.tier + 1}`);
   const tone = r.newBest ? 'best' : toBest > 0 && toBest <= Math.max(3, r.prevBest * 0.1) ? 'close' : 'info';
   return { head: head ?? (tone === 'close' ? 'SO CLOSE!' : r.score === 0 ? 'TRY AGAIN' : 'NICE TRY'), lines, tone };
@@ -67,83 +76,153 @@ function hash(seed, kind, n) {
   h = Math.imul(h ^ (h >>> 16), 0x45D9F3B) >>> 0;
   return h >>> 0;
 }
-const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+/** One physics step of the ball alone (shared by the game and by the bots' look-ahead). Returns -1/1 on a wall bounce. */
+export function advance(b, dt, P) {
+  b.vy = Math.min(P.vt, b.vy + T.g * dt);
+  b.y += b.vy * dt;
+  b.x += b.vx * dt;
+  const r = rOf(b.shells);
+  if (b.x - r <= WL) { b.x = WL + r; b.vx = Math.abs(b.vx); return -1; }
+  if (b.x + r >= WR) { b.x = WR - r; b.vx = -Math.abs(b.vx); return 1; }
+  return 0;
+}
 
 export class Game {
-  /** o: H world height, best, seed, speedMul, daily. The orb sits at shipY = H * playerFrac unless given. */
+  /** o: H world height, best, seed, speedMul, daily, tapAction ('hop' | 'turn') */
   constructor(o = {}) {
     this.W = W;
     this.setLayout(o.H ?? 780, o.shipY, o.counterY ?? 56);
     this.best = o.best ?? 0;
     this.speedMul = o.speedMul ?? 1;
+    this.tapAction = o.tapAction ?? 'hop';
     this.seed = o.seed ?? ((Math.random() * 4294967296) >>> 0);
     this.daily = !!o.daily;
     this.reset();
   }
   setLayout(H, shipY, counterY = this.counterY) {
-    this.H = H; this.shipY = shipY ?? H * T.playerFrac; this.counterY = counterY; this.counterX = W / 2;
+    this.H = H; this.shipY = shipY ?? H * T.playerFrac; this.counterY = counterY;
   }
   reset(seed) {
     if (seed !== undefined) this.seed = seed >>> 0;
     this.state = 'play';
     this.time = 0; this.realTime = 0; this.deadT = 0;
-    this.score = 0; this.tier = 1; this.streak = 0; this.bestMult = 1;
-    this.grazes = 0; this.perfects = 0; this.wavesCleared = 0; this.rowN = 0;
-    this.rows = []; this.events = [];
-    this.ship = { x: W / 2, targetX: W / 2, vx: 0 };
-    this.nextRowAt = 0.4; this.lastDoor = null; this.lastPassT = 0;
+    this.score = 0; this.tier = 1; this.combo = 0; this.bestMult = 1; this.perfRun = 0;
+    this.grazes = 0; this.perfects = 0; this.bounces = 0; this.bits = 0; this.shellsEarned = 0; this.cracks = 0; this.maxShells = 0;
+    this.events = [];
+    this.ball = { x: W / 2, y: 0, vx: VX[1], vy: 120, shells: 0 };
+    this.inv = 0; this.lastTap = -1; this.canTurn = true;
+    this.segs = { '-1': [], '1': [] }; this.genY = { '-1': T.safeStart, '1': T.safeStart + 140 };
+    this.blocks = []; this.blockY = T.safeStart + 500;
+    this.bitList = []; this.bitY = 0; this.bitN = 0; this.segN = 0; this.blockN = 0;
     this.timeScale = 1; this.slowT = 0;
     this.prevBest = this.best; this.beaten = false; this.milestoneIdx = 0;
-    this.scroll = 0; this.fall = 0;
+    this.camY = this.ball.y - this.shipY;
     this.result = null;
+    // the first glow bit sits right on the path you take without tapping, so almost everyone gets a shell
+    const probe = { ...this.ball };
+    for (let t = 0; t < 1.25; t += 1 / 60) advance(probe, 1 / 60, this.params);
+    this.bitList.push({ id: this.bitN++, x: probe.x, y: probe.y, ph: 0, taken: false, near: false });
+    this.bitY = probe.y + 200;
+    this.generate();
   }
   stream(kind, n) { return mulberry32(hash(this.seed, kind, n)); }
-  get mult() { return 1 + Math.min(7, Math.floor(this.streak / 2)); }
+  get mult() { return 1 + Math.min(4, Math.floor(this.combo / 2)); }
   get params() { return tierParams(this.tier); }
   get nextTierAt() { return tierStart(this.tier + 1); }
-  get speed() { return this.params.speed * this.speedMul * (0.82 + 0.18 * clamp01(this.time / 10)); }
+  get r() { return rOf(this.ball.shells); }
+  get shells() { return this.ball.shells; }
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
-  setTarget(x) { this.ship.targetX = Math.max(14, Math.min(W - 14, x)); }
 
-  // ---- gates ---------------------------------------------------------------------------------------
-  /** Push a new gate in below the screen. `gapAfter` is the time since the gate before it (for fair reach). */
-  spawnRow(gapAfter, yOff = 0) {
-    const n = this.rowN++;
-    const r = this.stream(2, n);
-    const P = this.params;
-    const warm = n < 2 ? 36 : 0;                         // the first two gaps are extra wide
-    const lane = P.lane + warm;
-    const sway = P.swayP > 0 && r() < P.swayP, pinch = P.pinchP > 0 && r() < P.pinchP;
-    // the gap's final centre: never too far from the last one for the time you get (and a wide first move)
-    const lo = lane / 2 - 26, hi = W - lane / 2 + 26;
-    const prev = this.lastDoor ?? this.ship.x;
-    const reach = this.lastDoor === null ? 70 : Math.min(P.shift, Math.max(0, 0.7 * T.reachSpeed * (gapAfter - 0.3)));
-    const a = Math.max(lo, prev - reach), b = Math.min(hi, prev + reach);
-    let c;
-    if (b <= a) c = Math.max(lo, Math.min(hi, prev));
-    else {
-      c = a + (b - a) * r();
-      // favour a real move, not a lazy gap right where you are
-      if (n > 0 && Math.abs(c - prev) < 35 && r() < 0.7) { const alt = c + (c < prev ? -1 : 1) * 60; if (alt >= a && alt <= b) c = alt; else { const alt2 = c - (c < prev ? -1 : 1) * 60; if (alt2 >= a && alt2 <= b) c = alt2; } }
+  /** The one control: a hop (default) or, as a setting, turning around in mid-air. */
+  tap() {
+    if (this.state !== 'play') return;
+    const b = this.ball;
+    if (this.tapAction === 'turn') {
+      // one turn per crossing: you still have to touch a wall before you can turn again
+      if (!this.canTurn) return;
+      this.canTurn = false; b.vx = -b.vx;
     }
-    const row = {
-      id: n, y: this.H + T.th + 8 + yOff, th: T.th, baseC: c, lane,
-      sway, amp: sway ? Math.min(46, 24 + 4 * this.tier) * (r() < 0.5 ? 1 : -1) : 0, ph: r() * 6.28, rate: 1.9 + r() * 0.8,
-      pinch: pinch ? Math.min(46, 22 + 3 * this.tier) : 0, tier: this.tier,
-      c, w: lane, gl: c - lane / 2, gr: c + lane / 2, minC: 1e9, passed: false, age: 0,
-    };
-    this.rows.push(row);
-    this.lastDoor = c;
-    this.emit('row', { row });
-    return row;
+    else b.vy = -T.hop;
+    this.lastTap = this.time;
+    this.emit('hop', { x: b.x, y: b.y });
   }
-  /** Visible position of a gate: sway and pinch fade out as it reaches the orb, so the final gap is what the lane says. */
-  place(row) {
-    const k = clamp01((row.y - (this.shipY + T.settle)) / T.settleLen);
-    row.c = row.baseC + row.amp * Math.sin(row.ph + row.age * row.rate) * k;
-    row.w = row.lane + 2 * row.pinch * k;
-    row.gl = row.c - row.w / 2; row.gr = row.c + row.w / 2;
+
+  // ---- the shaft -------------------------------------------------------------------------------------
+  generate() {
+    const limit = this.ball.y + this.H * 1.4;
+    const P = this.params;
+    for (const side of [-1, 1]) {
+      const list = this.segs[side];
+      while (this.genY[side] < limit) {
+        const r = this.stream(2 + (side > 0 ? 1 : 0), this.segN++);
+        const gap = P.gmin + (P.gmax - P.gmin) * r();
+        if (r() < P.pSpike) {
+          const moving = P.moveP > 0 && r() < P.moveP, amp = moving ? 22 : 0;
+          const y0 = this.genY[side] + gap + amp, len = P.smin + (P.smax - P.smin) * r();
+          list.push({ side, y0, y1: y0 + len, amp, rate: 1.4 + r() * 0.8, ph: r() * 6.28, tier: this.tier });
+          this.genY[side] = y0 + len + amp;
+        } else this.genY[side] += gap;
+      }
+    }
+    // spiky blocks in the middle (level 4+), kept clear of each other
+    while (this.blockY < limit) {
+      const r = this.stream(5, this.blockN++);
+      if (P.blockP > 0 && r() < P.blockP) this.blocks.push({ x: 110 + r() * 140, y: this.blockY, ph: r() * 6.28, tier: this.tier });
+      this.blockY += 420 + r() * 260;
+    }
+    // glow bits: some on the open path, some tucked right next to a spike (the greedy choice)
+    while (this.bitY < limit) {
+      const r = this.stream(6, this.bitN);
+      let bit = null;
+      if (r() < P.nearBits) {
+        const side = r() < 0.5 ? -1 : 1;
+        const seg = this.segs[side].find((s) => s.y0 > this.bitY - 60 && s.y0 < this.bitY + 260 && !s.amp);
+        if (seg) {
+          const above = r() < 0.5;
+          bit = { x: side < 0 ? WL + 22 : WR - 22, y: above ? seg.y0 - 24 : seg.y1 + 24, near: true };
+        }
+      }
+      if (!bit) bit = { x: 70 + r() * 220, y: this.bitY + r() * 120, near: false };
+      if (!this.blocks.some((k) => Math.hypot(k.x - bit.x, k.y - bit.y) < 70)) this.bitList.push({ id: this.bitN, ...bit, ph: r() * 6.28, taken: false });
+      this.bitN++;
+      this.bitY += (620 + r() * 360) * Math.min(2.2, 1 + 0.1 * (this.tier - 1));   // shells get rarer as you climb
+    }
+    const cut = this.camY - 400;
+    for (const side of [-1, 1]) this.segs[side] = this.segs[side].filter((s) => s.y1 + s.amp > cut);
+    this.blocks = this.blocks.filter((k) => k.y > cut);
+    this.bitList = this.bitList.filter((b) => b.y > cut && !b.gone);
+  }
+  segY(s, t) { const o = s.amp ? s.amp * Math.sin(s.ph + t * s.rate) : 0; return [s.y0 + o + T.spikeTrim, s.y1 + o - T.spikeTrim]; }
+  /** Is a ball of radius r at (x, y) touching anything deadly at time t? Returns the hazard or null. */
+  hazard(x, y, r, t) {
+    if (x - r < WL + T.hitD || x + r > WR - T.hitD) {
+      const side = x < W / 2 ? -1 : 1;
+      for (const s of this.segs[side]) {
+        const [a, b] = this.segY(s, t);
+        if (b < y - r - 2 || a > y + r + 2) continue;
+        // circle vs the spike band (a rectangle hugging the wall)
+        const rx0 = side < 0 ? WL - 30 : WR - T.hitD, rx1 = side < 0 ? WL + T.hitD : WR + 30;
+        const nx = Math.max(rx0, Math.min(x, rx1)), ny = Math.max(a, Math.min(y, b));
+        if ((x - nx) ** 2 + (y - ny) ** 2 < r * r) return { kind: 'spike', seg: s, side };
+      }
+    }
+    for (const k of this.blocks) {
+      if (Math.abs(k.y - y) > 60) continue;
+      if (Math.hypot(k.x - x, k.y - y) < r + T.blockR * 0.8) return { kind: 'block', block: k };
+    }
+    return null;
+  }
+  /** Gap between the ball and the nearest spike on a wall at a bounce (negative = overlapping). */
+  closeness(side, y, r, t) {
+    let d = 1e9;
+    for (const s of this.segs[side]) {
+      const [a, b] = this.segY(s, t);
+      const dd = b < y - r ? (y - r) - b : a > y + r ? a - (y + r) : -1;
+      if (dd < d) d = dd;
+    }
+    return d;
   }
 
   update(dtReal) {
@@ -158,63 +237,74 @@ export class Game {
     let target = 1;
     if (this.slowT > 0) { this.slowT -= dtReal; target = T.slowScale; }
     this.timeScale += (target - this.timeScale) * (1 - Math.exp(-22 * dtReal));
-    const dt = dtReal * this.timeScale;
+    const dt = dtReal * this.timeScale * this.speedMul;
     this.realTime += dtReal; this.time += dt;
-    const s = this.ship;
-    const nx = s.x + (s.targetX - s.x) * (1 - Math.exp(-45 * dtReal));
-    s.vx = (nx - s.x) / dtReal; s.x = nx;
-
-    const v = this.speed;
-    this.scroll += v * dt; this.fall += v * dt;
-
-    while (this.time >= this.nextRowAt) {
-      const P = this.params;
-      const early = Math.max(0, 0.3 - 0.1 * this.rowN);
-      const ga = (P.every + early) / this.speedMul;
-      this.spawnRow(ga);
-      let gap = ga;
-      if (P.pairP > 0 && this.stream(4, this.rowN)() < P.pairP) { this.spawnRow(0.5 * P.every / this.speedMul, 0.5 * P.every * this.speed); gap += 0.5 * P.every / this.speedMul; }
-      this.nextRowAt = this.time + gap;
+    const P = this.params, b = this.ball;
+    const speed = Math.sign(b.vx) || 1; b.vx = speed * P.vx;
+    const side = advance(b, dt, P);
+    if (this.inv > 0) this.inv -= dt;
+    this.camY += (b.y - this.shipY - this.camY) * (1 - Math.exp(-10 * dtReal));
+    const r = this.r;
+    const hz = this.hazard(b.x, b.y, r, this.time);
+    if (hz && this.inv <= 0) { this.hit(hz); if (this.state !== 'play') return; }
+    if (side) this.bounce(side);
+    for (const bit of this.bitList) {
+      if (bit.taken) continue;
+      if (Math.hypot(bit.x - b.x, bit.y - b.y) < r + T.pickR) this.collect(bit);
     }
-
-    const sy = this.shipY, R = T.r;
-    for (let i = 0; i < this.rows.length; i++) {
-      const m = this.rows[i];
-      m.age += dt; m.y -= v * dt;
-      this.place(m);
-      const dy = Math.abs(m.y - sy);
-      if (dy < m.th / 2 + R - 2) {
-        const left = s.x - R - m.gl, right = m.gr - (s.x + R);
-        const c = Math.min(left, right);
-        if (c < 0) { this.die(m, left < 0 ? -1 : 1); return; }
-        if (c < m.minC) { m.minC = c; m.minSide = left < right ? -1 : 1; }
-      }
-      if (!m.passed && m.y + m.th / 2 < sy - R) { m.passed = true; this.pass(m); }
-    }
-    this.rows = this.rows.filter((m) => m.y + m.th / 2 > -20);
+    if (b.y + this.H * 1.4 > Math.min(this.genY[-1], this.genY[1], this.bitY, this.blockY)) this.generate();
   }
 
-  pass(m) {
-    const c = m.minC;
-    const grade = GRADES.find((q) => c < q.c);   // tight to loose, so find() returns the tightest grade that fits
-    this.wavesCleared++;
-    let grazed = false;
+  bounce(side) {
+    const b = this.ball, r = this.r;
+    this.bounces++; this.canTurn = true;
+    const d = this.closeness(side, b.y, r, this.time);
+    const grade = d >= 0 ? GRADES.find((q) => d < q.c) : null;
+    let shellNow = false;
     if (grade) {
-      grazed = true;
-      const mult = this.mult, pts = grade.base * mult;
+      this.combo++;
       this.grazes++;
-      if (grade.id === 'perfect') { this.perfects++; this.slowT = T.slowTime; }
-      const before = this.mult;
-      this.streak = Math.min(T.maxStreak, this.streak + (grade.id === 'perfect' ? 2 : 1));
+      const mult = this.mult, pts = grade.base * mult;
+      if (grade.id === 'perfect') { this.perfects++; this.perfRun++; this.slowT = T.slowTime; } else this.perfRun = 0;
       this.bestMult = Math.max(this.bestMult, this.mult);
-      const side = m.minSide ?? -1;
-      this.emit('graze', { x: this.ship.x, y: m.y, side, edgeX: side < 0 ? m.gl : m.gr, grade: grade.id, label: grade.label, pts, mult, gap: c, up: this.mult > before, newMult: this.mult });
+      this.emit('graze', { x: side < 0 ? WL : WR, y: b.y, side, grade: grade.id, label: grade.label, pts, mult, run: this.perfRun, gap: d });
       this.addScore(pts);
-    }
-    let dropped = false;
-    if (!grazed && this.streak > 0) { const b = this.mult; this.streak = Math.max(0, this.streak - 3); dropped = this.mult < b; }
-    this.emit('pass', { row: m, grazed, dropped, mult: this.mult });
+      if (this.perfRun >= 3) { this.perfRun = 0; shellNow = true; }
+    } else { this.perfRun = 0; if (this.combo > 0) { const was = this.mult; this.combo = 0; if (was > 1) this.emit('combo-lost', { was }); } }
+    this.emit('bounce', { x: side < 0 ? WL : WR, y: b.y, side, grade: grade ? grade.id : null });
     this.addScore(1);
+    if (shellNow) this.gainShell('perfect');
+  }
+  collect(bit) {
+    bit.taken = true; bit.gone = true;
+    this.bits++; this.combo++;
+    this.bestMult = Math.max(this.bestMult, this.mult);
+    const full = this.ball.shells >= T.maxShells;
+    const pts = (full ? 5 : 2) * this.mult;
+    this.emit('bit', { x: bit.x, y: bit.y, pts, full });
+    this.addScore(pts);
+    if (!full) this.gainShell('bit');
+  }
+  gainShell(source) {
+    const b = this.ball;
+    if (b.shells >= T.maxShells) { this.emit('shell', { source, shells: b.shells, full: true }); this.addScore(10); return; }
+    b.shells++; this.shellsEarned++;
+    this.maxShells = Math.max(this.maxShells, b.shells);
+    this.inv = Math.max(this.inv, T.growInv);
+    // growing must never push you into a wall
+    const r = this.r; b.x = Math.max(WL + r, Math.min(WR - r, b.x));
+    this.emit('shell', { source, shells: b.shells, full: false });
+  }
+  hit(hz) {
+    const b = this.ball;
+    if (b.shells > 0) {
+      b.shells--; this.cracks++;
+      this.inv = T.inv; this.combo = 0; this.perfRun = 0;
+      const r = this.r; b.x = Math.max(WL + r, Math.min(WR - r, b.x));
+      this.emit('crack', { x: b.x, y: b.y, shells: b.shells, kind: hz.kind });
+      return;
+    }
+    this.die(hz);
   }
 
   addScore(n) {
@@ -224,7 +314,7 @@ export class Game {
       const prev = this.params;
       this.tier++;
       const P = this.params;
-      this.emit('tier', { tier: this.tier, lane: P.lane, prevLane: prev.lane, note: tierNote(this.tier) });
+      this.emit('tier', { tier: this.tier, speed: P.vt, prevSpeed: prev.vt, note: tierNote(this.tier) });
     }
     while (this.milestoneIdx < MILESTONES.length && this.score >= MILESTONES[this.milestoneIdx]) {
       this.emit('milestone', { score: MILESTONES[this.milestoneIdx] });
@@ -236,25 +326,27 @@ export class Game {
     }
   }
 
-  die(m, side = 0) {
+  die(hz) {
     this.state = 'dead';
     this.deadT = 0;
     const newBest = this.score > this.prevBest;
     if (newBest) this.best = this.score;
+    const b = this.ball;
+    let killer = null;
+    if (hz && hz.kind === 'spike') { const [a, c] = this.segY(hz.seg, this.time); killer = { kind: 'spike', side: hz.side, y0: a, y1: c, x: b.x, y: b.y }; }
+    else if (hz && hz.kind === 'block') killer = { kind: 'block', bx: hz.block.x, by: hz.block.y, x: b.x, y: b.y };
     this.result = {
       score: this.score, prevBest: this.prevBest, best: this.best, newBest, tier: this.tier,
-      grazes: this.grazes, perfects: this.perfects, streak: this.bestMult, waves: this.wavesCleared,
-      time: this.time, daily: this.daily, seed: this.seed,
-      killer: m ? { x: this.ship.x, y: m.y, gl: m.gl, gr: m.gr, th: m.th, side } : null,
+      grazes: this.grazes, perfects: this.perfects, streak: this.bestMult, waves: this.bounces,
+      bits: this.bits, shellsEarned: this.shellsEarned, cracks: this.cracks, maxShells: this.maxShells,
+      time: this.time, daily: this.daily, seed: this.seed, killer,
     };
-    this.emit('death', { x: this.ship.x, y: this.shipY, result: this.result, row: m, side });
+    this.emit('death', { x: b.x, y: b.y, result: this.result, hz });
   }
 
   // ---- test helpers --------------------------------------------------------------------------------
-  /** A static gate (tests only). y defaults to a bit below the orb. */
-  debugRow(c, width, y = this.shipY + 200) {
-    const row = { id: -1, y, th: T.th, baseC: c, lane: width, sway: false, amp: 0, ph: 0, rate: 1, pinch: 0, tier: this.tier, c, w: width, gl: c - width / 2, gr: c + width / 2, minC: 1e9, passed: false, age: 0 };
-    this.rows.push(row);
-    return row;
-  }
+  /** A spike strip on a wall at world y (tests only). */
+  debugSpike(side, y0, y1) { const s = { side, y0, y1, amp: 0, rate: 1, ph: 0, tier: this.tier }; this.segs[side].push(s); return s; }
+  /** Kill or crack right now, as if a spike were touched. */
+  debugHit() { const s = this.debugSpike(this.ball.x < W / 2 ? -1 : 1, this.ball.y - 20, this.ball.y + 20); this.inv = 0; this.hit({ kind: 'spike', seg: s, side: s.side }); }
 }

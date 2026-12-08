@@ -1,78 +1,113 @@
-// Human-like bots for tuning. They start moving toward the next gap `react` seconds after clearing the last one,
-// steer with thumb-sized error and a speed limit, and track a swaying gap as they see it. Novices aim for the
-// middle of the gap; skilled players hug a wall edge to skim it for points.
-import { Game, W, T } from '../js/game.js';
+// Human-like bots for tuning. Every `think` seconds a bot imagines a handful of tap patterns over a short look-
+// ahead (novices look less far and try fewer ideas), scores them (dying is awful, losing a shell is bad, glow bits
+// and PERFECT bounces are good for greedy players) and starts the best one. Its taps land late and a little off
+// time, like a real thumb, so close calls go wrong sometimes.
+import { Game, T, advance, rOf } from '../js/game.js';
 import { mulberry32 } from '../js/rng.js';
 
 export const SKILLS = {
-  novice:   { react: 0.38, speed: 520,  noise: 30, hug: 0,   aim: 18, lapse: 0.08 },
-  casual:   { react: 0.3,  speed: 650,  noise: 20, hug: 0.2, aim: 16, lapse: 0.04 },
-  average:  { react: 0.24, speed: 800,  noise: 13, hug: 0.5, aim: 13, lapse: 0.015 },
-  skilled:  { react: 0.17, speed: 1100, noise: 5,  hug: 1,   aim: 11, lapse: 0 },
-  expert:   { react: 0.12, speed: 1400, noise: 3,  hug: 1,   aim: 9,  lapse: 0 },
+  novice:  { think: 0.18, horizon: 0.5,  plans: 4,  delay: 0.15, jitter: 0.12,  blur: 30, greed: 0.6, perfect: 0,   lapse: 0.22, pad: 0, panic: 0.06 },
+  casual:  { think: 0.13, horizon: 0.75, plans: 7,  delay: 0.1,  jitter: 0.08,  blur: 18, greed: 0.8, perfect: 0.1, lapse: 0.07, pad: 1 },
+  average: { think: 0.1,  horizon: 1.0,  plans: 11, delay: 0.06, jitter: 0.04,  blur: 8,  greed: 1,   perfect: 0.2, lapse: 0.04, pad: 2 },
+  skilled: { think: 0.08, horizon: 1.25, plans: 15, delay: 0.04, jitter: 0.025, blur: 4,  greed: 1.1, perfect: 0.35, lapse: 0.015, pad: 4 },
+  expert:  { think: 0.06, horizon: 1.5,  plans: 20, delay: 0.03, jitter: 0.015, blur: 2,  greed: 1.3, perfect: 0.6, lapse: 0.005, pad: 5 },
 };
 
 export class Bot {
   constructor(skillName = 'average', botSeed = 1) {
     this.skill = typeof skillName === 'string' ? SKILLS[skillName] : skillName;
     this.rng = mulberry32(botSeed * 7919 + 13);
-    this.plans = new Map(); this.targetX = null; this.lastPass = 0; this.seen = -1;
+    this.nextThink = 0; this.pending = []; this.best = null;
   }
-  gauss() { const r = this.rng; return Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r()); }
+  plan(g) {
+    const { skill, rng } = this, H = skill.horizon;
+    const plans = [[]];
+    if (this.best) plans.push(this.best.map((t) => t - skill.think).filter((t) => t >= 0));
+    // single taps on a grid, then random patterns
+    const step = H / Math.max(3, Math.floor(skill.plans / 2));
+    for (let t = 0; t < H; t += step) plans.push([t]);
+    while (plans.length < skill.plans * 1.6) {
+      const p = []; let t = rng() < 0.5 ? 0 : rng() * H;
+      while (t < H) { p.push(t); if (rng() < 0.5) break; t += 0.18 + rng() * 0.55; }
+      plans.push(p);
+    }
+    this.err = (rng() - 0.5) * 2 * (skill.blur || 0);
+    let best = null, bestV = -1e9;
+    for (const p of plans) { const v = this.rate(g, p); if (v > bestV) { bestV = v; best = p; } }
+    this.best = best;
+    return best;
+  }
+  rate(g, taps) {
+    const { skill } = this, P = g.params, dt = 1 / 60, pad = skill.pad || 0;
+    const b = { ...g.ball }; b.y += this.err || 0; let canTurn = g.canTurn, inv = g.inv, v = -0.6 * taps.length, ti = 0;
+    const got = new Set();
+    for (let t = 0; t < skill.horizon; t += dt) {
+      while (ti < taps.length && taps[ti] + skill.delay <= t) {
+        if (g.tapAction === 'turn') { if (canTurn) { canTurn = false; b.vx = -b.vx; } } else b.vy = -T.hop;
+        ti++;
+      }
+      const side = advance(b, dt, P);
+      inv -= dt;
+      const r = rOf(b.shells), tt = g.time + t;
+      if (inv <= 0 && g.hazard(b.x, b.y, r + pad, tt)) {
+        if (b.shells > 0) { b.shells--; inv = T.inv; v -= 300 + (skill.horizon - t) * 250; }
+        else return v - 1000 - (skill.horizon - t) * 600;
+      }
+      if (side) {
+        canTurn = true;
+        const d = g.closeness(side, b.y, r, tt);
+        if (d >= 0 && d < T.perfectC) v += 30 * skill.perfect; else if (d >= 0 && d < T.closeC) v += 8 * skill.perfect;
+      }
+      for (const bit of g.bitList) {
+        if (bit.taken || got.has(bit.id) || Math.abs(bit.y - b.y) > 50) continue;
+        if (Math.hypot(bit.x - b.x, bit.y - b.y) < r + T.pickR) { got.add(bit.id); v += skill.greed * (b.shells < T.maxShells ? 60 : 15); }
+      }
+    }
+    return v;
+  }
+  /** Call every frame; returns true when the thumb actually taps. */
   next(g, dt) {
     const { skill, rng } = this;
-    if (this.targetX === null) this.targetX = g.ship.targetX;
-    // remember when the last gate was cleared
-    const behind = g.rows.filter((m) => m.passed).length;
-    if (g.wavesCleared !== this.seen) { this.seen = g.wavesCleared; this.lastPass = g.time; }
-    const row = g.rows.find((m) => !m.passed && m.id >= 0);
-    if (row) {
-      let plan = this.plans.get(row.id);
-      if (!plan) {
-        const wait = skill.react * (rng() < skill.lapse ? 2.2 : 1);
-        if (g.time >= this.lastPass + wait) {
-          let o = 0;
-          if (row.id >= 2 && rng() < skill.hug) {
-            const c = skill.aim * (0.8 + 0.4 * rng());
-            const half = row.lane / 2 - T.r - c;
-            o = Math.max(0, half) * (g.ship.x < row.baseC ? -1 : 1);
-          }
-          plan = { o, noise: this.gauss() * skill.noise };
-          this.plans.set(row.id, plan);
+    if (g.time >= this.nextThink) {
+      this.nextThink = g.time + skill.think;
+      if (skill.panic && rng() < skill.panic) this.pending.push(g.time + skill.delay);
+      else if (rng() >= skill.lapse) {
+        const p = this.plan(g);
+        if (p.length && p[0] < skill.think) {
+          const gauss = Math.sqrt(-2 * Math.log(rng() + 1e-9)) * Math.cos(2 * Math.PI * rng());
+          this.pending.push(g.time + p[0] + Math.max(0, skill.delay + gauss * skill.jitter));
+          this.best = p.slice(1).map((t) => t - p[0]);
         }
       }
-      if (plan) this.targetX = Math.max(14, Math.min(W - 14, row.c + plan.o + plan.noise));
     }
-    const diff = this.targetX - g.ship.targetX;
-    return g.ship.targetX + Math.sign(diff) * Math.min(Math.abs(diff), skill.speed * dt);
+    if (this.pending.length && g.time >= this.pending[0]) { this.pending.shift(); return true; }
+    return false;
   }
 }
 
 export function playRun(opts = {}) {
   const bot = new Bot(opts.skill ?? 'average', opts.botSeed ?? 1);
-  const g = new Game({ H: opts.H ?? 780, seed: opts.seed ?? 1234, best: opts.best ?? 0, speedMul: opts.speedMul ?? 1 });
-  const dt = 1 / 60;
-  const maxT = opts.maxTime ?? 120;
-  let steps = 0;
-  while (g.state === 'play' && g.time < maxT && steps++ < 60 * 3600) {
-    g.setTarget(bot.next(g, dt));
+  const g = new Game({ H: opts.H ?? 780, seed: opts.seed ?? 1234, best: opts.best ?? 0, speedMul: opts.speedMul ?? 1, tapAction: opts.tapAction ?? 'hop' });
+  const dt = 1 / 60, maxT = opts.maxTime ?? 120;
+  let shellAt = null;
+  while (g.state === 'play' && g.time < maxT) {
+    if (bot.next(g, dt)) g.tap();
     g.update(dt);
-    g.drain();
+    for (const e of g.drain()) if (e.type === 'shell' && shellAt === null) shellAt = g.time;
   }
-  return { score: g.score, time: g.time, died: g.state === 'dead', tier: g.tier, grazes: g.grazes, perfects: g.perfects, streak: g.bestMult, waves: g.wavesCleared };
+  return { score: g.score, time: g.time, died: g.state === 'dead', tier: g.tier, perfects: g.perfects, bits: g.bits, shellsEarned: g.shellsEarned, cracks: g.cracks, maxShells: g.maxShells, shellAt, streak: g.bestMult };
 }
 
 if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].endsWith('bot.mjs')) {
-  const n = +(process.argv[2] ?? 200);
-  const pct = (a, p) => a[Math.min(a.length - 1, Math.floor(a.length * p))];
-  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-  const only = process.argv[3];
+  const n = +(process.argv[2] ?? 100);
+  const only = process.argv[3], tapAction = process.argv[4] || 'hop';
+  const pct = (a, p) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))];
   for (const skill of Object.keys(SKILLS)) {
-    if (only && skill !== only) continue;
+    if (only && only !== 'all' && skill !== only) continue;
     const rs = [];
-    for (let i = 0; i < n; i++) rs.push(playRun({ skill, botSeed: i + 1, seed: 1000 + i * 31, maxTime: 120 }));
-    const t = rs.map((r) => r.time).sort((a, b) => a - b), s = rs.map((r) => r.score).sort((a, b) => a - b);
-    const d3 = rs.filter((r) => r.time < 3).length, d10 = rs.filter((r) => r.time < 10).length;
-    console.log(`${skill.padEnd(8)} time med ${pct(t, .5).toFixed(1)}s p10 ${pct(t, .1).toFixed(1)} p90 ${pct(t, .9).toFixed(1)} mean ${mean(t).toFixed(1)} | score med ${pct(s, .5)} p10 ${pct(s, .1)} p90 ${pct(s, .9)} mean ${mean(s).toFixed(0)} | tier med ${pct(rs.map(r => r.tier).sort((a, b) => a - b), .5)} | die<3s ${d3} die<10s ${(d10 / n * 100).toFixed(0)}% | alive@120s ${rs.filter(r => !r.died).length}`);
+    for (let i = 0; i < n; i++) rs.push(playRun({ skill, botSeed: i + 1, seed: 1000 + i * 31, maxTime: 120, tapAction }));
+    const t = rs.map((r) => r.time), s = rs.map((r) => r.score);
+    const shell = rs.filter((r) => r.shellsEarned > 0).length / n, crack = rs.filter((r) => r.cracks > 0).length / n;
+    console.log(`${skill.padEnd(8)} time med ${pct(t, .5).toFixed(1)}s p10 ${pct(t, .1).toFixed(1)} p90 ${pct(t, .9).toFixed(1)} | score med ${pct(s, .5)} p10 ${pct(s, .1)} p90 ${pct(s, .9)} | level med ${pct(rs.map((r) => r.tier), .5)} | got a shell ${(shell * 100).toFixed(0)}% saved by one ${(crack * 100).toFixed(0)}% 3 shells ${(rs.filter((r) => r.maxShells === 3).length / n * 100).toFixed(0)}% | perfects med ${pct(rs.map((r) => r.perfects), .5)} | die<3s ${rs.filter((r) => r.time < 3).length} <10s ${(rs.filter((r) => r.time < 10).length / n * 100).toFixed(0)}% | alive@120 ${rs.filter((r) => !r.died).length}`);
   }
 }

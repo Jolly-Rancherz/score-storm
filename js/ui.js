@@ -12,7 +12,7 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>',
 };
 
-const BADGE_ICON = { first: '✦', s10: '🔥', s25: '⚡', s50: '🌪', s100: '💯', s250: '🛡', s500: '🌀', s1000: '👑', lv3: '③', lv5: '⑤', lv7: '⑦', perfect1: '🎯', perfect10: '🧘', mult4: '✖️', mult8: '💎', beat: '🏆', runs10: '📅', runs100: '☔', daily1: '☀️', daily10: '🗓' };
+const BADGE_ICON = { first: '✦', s10: '🔥', s25: '⚡', s50: '🌪', s100: '💯', s250: '🛡', s500: '🌀', s1000: '👑', lv3: '③', lv5: '⑤', lv7: '⑦', perfect1: '🎯', perfect10: '🧘', mult4: '✖️', mult8: '💎', beat: '🏆', runs10: '📅', runs100: '☔', daily1: '☀️', daily10: '🗓', shell1: '🫧', crack1: '🛡', shell3: '🔮', bits50: '✨' };
 
 export class UI {
   constructor(app) {
@@ -54,7 +54,7 @@ export class UI {
     e.hBest.textContent = st.best;
     const days = st.daysAway();
     let w = '';
-    if (st.runs === 0) w = 'Fall through the gaps. Skim the walls for points.';
+    if (st.runs === 0) w = 'Tap to hop. Bounce between the spikes. Grab glow bits for shells.';
     else if (days >= 2) w = `Welcome back! Your best is ${st.best}. Jump right in.`;
     else if (st.best > 0 && st.lastScore !== null && st.lastScore >= st.best) w = 'That was your best. Can you beat it?';
     e.welcome.textContent = w;
@@ -79,7 +79,8 @@ export class UI {
     e.resMsg.textContent = m.lines[0];
     e.resSub.textContent = m.lines[1] || '';
     const hl = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
-    e.resHl.innerHTML = hl('×' + r.streak, 'best multiplier') + hl(r.grazes, r.grazes === 1 ? 'graze' : 'grazes') + hl(r.perfects, r.perfects === 1 ? 'perfect' : 'perfects');
+    const sh = r.shellsEarned ?? 0;
+    e.resHl.innerHTML = hl(sh, sh === 1 ? 'shell' : 'shells') + hl(r.perfects, r.perfects === 1 ? 'perfect' : 'perfects') + hl('×' + r.streak, 'best combo');
     const nb = nextBadge(this.app.store.data, Math.max(r.score, 0));
     e.resNext.textContent = nb ? `Next badge: ${nb.badge.name} · ${nb.left} to go` : '';
     e.resNext.style.display = nb ? '' : 'none';
@@ -154,9 +155,9 @@ export class UI {
     };
     const note = (text, cls = '') => { const d = document.createElement('div'); d.className = 'item'; d.innerHTML = `<div class="note ${cls}">${text}</div>`; return d; };
 
+    group('How to play', [note('Your ball bounces between two spiked walls on its own. <b>Tap</b> to hop, so it hits the wall higher up, and aim for the safe spots. One spike ends the run, unless you wear a <b>shell</b>: grab yellow <b>glow bits</b> (or land 3 PERFECT bounces in a row) to grow one, up to 3. Each shell takes one hit, but makes the ball bigger. Bounce right next to a spike for CLOSE and PERFECT points and a combo.')]);
     group('Controls', [
-      segmented('controlMode', 'Control style', [{ id: 'drag', label: 'Drag' }, { id: 'tap', label: 'Hold left / right' }], 'Drag: slide your thumb anywhere. Hold: press the left or right half of the screen.'),
-      slider('sensitivity', 'Sensitivity', 0.6, 2, 0.05, (v) => Math.round(v * 100) + '%', 'How far the ship moves for each bit of thumb movement.'),
+      segmented('tapAction', 'Tap action', [{ id: 'hop', label: 'Hop' }, { id: 'turn', label: 'Turn around' }], 'Hop: each tap bounces the ball up a little, so you pick where it hits the wall. Turn around: a tap flips its direction in mid-air (once per wall). Tap anywhere on the screen.'),
       toggle('leftHanded', 'Left-handed layout', 'Moves the pause and menu buttons to the right corner, away from a left thumb.'),
     ]);
     group('Sound', [
@@ -169,15 +170,15 @@ export class UI {
       note('On iPhone, the Ring/Silent switch also silences web games. Flip it to Ring to hear Score Storm.'),
     ]);
     group('Haptics', [
-      toggle('haptics', 'Vibration', 'Little buzzes on grazes, level-ups and crashes.'),
+      toggle('haptics', 'Vibration', 'Little buzzes on close bounces, glow bits, cracks and level-ups.'),
       note(hapticsSupported ? 'Vibration is supported on this device.' : 'Safari on iPhone does not allow web games to vibrate, so this has no effect on iPhone. It works on most Android phones.', hapticsSupported ? '' : 'warnbox'),
     ]);
     group('Accessibility', [
       toggle('reduceMotion', 'Reduce motion', 'Calms menus, flicker, flashes and particles. Slow-mo and gameplay stay the same.'),
-      toggle('reduceShake', 'Reduce screen shake', 'Turns off camera shake on close calls and crashes.'),
+      toggle('reduceShake', 'Reduce screen shake', 'Turns off camera shake on close bounces, cracks and crashes.'),
       segmented('palette', 'Colours', [{ id: 'neon', label: 'Neon' }, { id: 'colorblind', label: 'Colour-blind' }, { id: 'contrast', label: 'High contrast' }], 'Colour-blind uses orange vs blue; high contrast is black, white and yellow.'),
       toggle('largeText', 'Larger text', 'Bigger menus, buttons and messages.'),
-      segmented('gameSpeed', 'Game speed', SPEED_OPTIONS.map((o) => ({ id: o.id, label: o.label })), 'Slows how fast numbers fall. Your best score is shared across speeds.'),
+      segmented('gameSpeed', 'Game speed', SPEED_OPTIONS.map((o) => ({ id: o.id, label: o.label })), 'Slows the whole game down. Your best score is shared across speeds.'),
     ]);
     const data = document.createElement('div'); data.className = 'item';
     data.innerHTML = '<button class="btn danger" id="btnReset" type="button">Reset scores, stats and badges</button><div class="note" id="resetNote">Settings are kept. This cannot be undone.</div>';
@@ -219,11 +220,12 @@ export class UI {
         ${cell(st.best, 'Best')}${cell(st.lastScore ?? '–', 'Last')}${cell(avg, 'Average')}
         ${cell(st.runs, 'Total runs')}${cell(db || '–', 'Daily best today')}${cell(d.dailyRuns, 'Daily runs')}
       </div></div>
-      ${d.legacyBest ? `<p class="about" style="margin:-4px 2px 14px">Score Storm 0.3 is a new way to play, so scores started fresh. Your best from earlier versions (${d.legacyBest}) is kept here for the record.</p>` : ''}
+      ${d.legacyBest ? `<p class="about" style="margin:-4px 2px 14px">Score Storm 0.4 is a new way to play, so scores started fresh. Your best from earlier versions (${d.legacyBest}) is kept here for the record.</p>` : ''}
       <div class="group"><h3>Last ${Math.max(recent.length, 1)} runs <span style="opacity:.6;letter-spacing:0;text-transform:none">· gold = best, pink = daily</span></h3><div class="recent">${bars}</div></div>
       <div class="group"><h3>Lifetime</h3><div class="stat-grid">
-        ${cell(s.grazes, 'Grazes')}${cell(s.perfects, 'Perfects')}${cell(s.bestMult ? '×' + s.bestMult : '–', 'Best multiplier')}
-        ${cell(s.bestTier || '–', 'Best level')}${cell(fmtTime(s.bestTime), 'Longest run')}${cell(fmtTime(s.time), 'Time played')}
+        ${cell(s.perfects, 'Perfects')}${cell(s.bits, 'Glow bits')}${cell(s.shells, 'Shells grown')}
+        ${cell(s.cracks, 'Saved by a shell')}${cell(s.bestMult ? '×' + s.bestMult : '–', 'Best combo')}${cell(s.bestTier || '–', 'Best level')}
+        ${cell(s.waves, 'Wall bounces')}${cell(fmtTime(s.bestTime), 'Longest run')}${cell(fmtTime(s.time), 'Time played')}
       </div></div>
       <div class="group"><h3>Badges · ${on} of ${BADGES.length}</h3><div class="badge-grid">${badges}</div>
         <p class="about">Badges never expire and nothing is lost if you take a break.</p></div>`;

@@ -90,7 +90,30 @@ export class Sound {
   }
   pass() { if (this.live) this.tone('sine', 520, 640, 0.07, 0.07); }
   multDrop() { if (this.live) this.tone('sine', 330, 170, 0.22, 0.18); }
-  crack() { if (this.live) { this.burst(1800, 300, 1.2, 0.16, 0.3, 'bandpass'); this.tone('triangle', 240, 110, 0.14, 0.12); } }
+  /** Breaking glass: a bright noise snap, a few high glassy pings scattering down, and a low thud. */
+  crack() {
+    if (!this.live) return;
+    this.burst(6000, 1800, 1.4, 0.12, 0.5, 'highpass');
+    this.burst(2400, 500, 1.2, 0.22, 0.35, 'bandpass');
+    [3520, 2960, 4186, 2637].forEach((f, i) => this.tone('sine', f, f * 0.98, 0.16, 0.08, 0.02 + i * 0.035));
+    this.tone('triangle', 200, 80, 0.2, 0.22);
+  }
+  hop() { if (this.live) { this.tone('sine', 380, 620, 0.09, 0.12); this.burst(900, 2400, 1, 0.06, 0.06, 'bandpass'); } }
+  /** A plain wall bounce: a soft rubbery boop that gets a little deeper with each shell. */
+  bounce(shells = 0) { if (this.live) { const f = 300 - shells * 40; this.tone('sine', f * 1.5, f, 0.1, 0.22); this.burst(600, 200, 0.8, 0.06, 0.12); } }
+  /** Glow bit: a bright two-note chime; the higher the shell count, the higher the chime. */
+  bit(shells = 0) {
+    if (!this.live) return;
+    const s = 24 + shells * 3;
+    this.tone('triangle', noteHz(s), noteHz(s), 0.16, 0.28); this.tone('sine', noteHz(s + 7), noteHz(s + 7), 0.26, 0.2, 0.06);
+    this.tone('sine', noteHz(s + 19), noteHz(s + 19), 0.3, 0.06, 0.08);
+  }
+  /** A new shell wraps the ball: a rising shimmering arpeggio. */
+  shell(n = 1) {
+    if (!this.live) return;
+    [0, 4, 7, 12].forEach((d, i) => this.tone('sine', noteHz(12 + n * 2 + d), noteHz(12 + n * 2 + d), 0.3, 0.16, i * 0.045));
+    this.burst(3000, 9000, 2, 0.3, 0.1, 'bandpass');
+  }
   tier() {
     if (!this.live) return;
     [0, 4, 7, 11, 16].forEach((s, i) => { this.tone('sawtooth', noteHz(s + 7), noteHz(s + 7), 0.3, 0.1, i * 0.07); this.tone('triangle', noteHz(s + 19), noteHz(s + 19), 0.34, 0.2, i * 0.07); });
