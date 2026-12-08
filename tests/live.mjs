@@ -1,0 +1,23 @@
+// Checks the deployed site in WebKit: loads, installs the service worker, plays, works offline.
+import { createRequire } from 'node:module';
+const require = createRequire('/workspace/cookbook/tools/');
+const { webkit } = require('playwright');
+const URL = 'https://jolly-rancherz.github.io/score-storm/';
+const b = await webkit.launch();
+const ctx = await b.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const page = await ctx.newPage(); const errs = [];
+page.on('pageerror', (e) => errs.push(e.message)); page.on('response', (r) => r.status() >= 400 && errs.push(r.status() + ' ' + r.url()));
+await page.goto(URL, { waitUntil: 'networkidle' });
+await page.waitForTimeout(2500);
+const info = await page.evaluate(async () => ({ mode: __ss.menu.mode, sw: !!(await navigator.serviceWorker.ready), manifest: (await (await fetch('manifest.webmanifest')).json()).name, caches: (await caches.keys()), v: document.querySelector('.about')?.textContent }));
+console.log(JSON.stringify(info));
+await page.waitForTimeout(1500);
+await ctx.setOffline(true);
+await page.reload({ waitUntil: 'load' }).catch((e) => errs.push('offline reload ' + e.message));
+await page.waitForTimeout(500);
+await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(100);
+await page.click('#btnPlay', { force: true }); await page.waitForTimeout(400);
+console.log('offline play state', await page.evaluate(() => __ss.play.game.state));
+await page.screenshot({ path: 'tests/out/live-offline-play.png' });
+console.log('errors', JSON.stringify(errs));
+await b.close();
