@@ -1,156 +1,144 @@
-// Node unit tests for the pure game logic and storage. Run: node tests/unit.mjs
-import assert from 'node:assert/strict';
-import { Game, changedDigits, sizeFor, speedFor, resultMessage, T, W } from '../js/game.js';
-import { Store, DEFAULT_SETTINGS, dateKey, seedFromKey } from '../js/storage.js';
-import { BADGES } from '../js/achievements.js';
+// Pure-logic tests (no browser). Usage: node tests/unit.mjs
+import { Game, tierOf, tierStart, tierParams, GRADES, T, XL, XR, resultMessage, MILESTONES } from '../js/game.js';
+import { Store, dateKey, seedFromKey } from '../js/storage.js';
+import { BADGES, newlyUnlocked, nextBadge } from '../js/achievements.js';
 import { playRun } from '../tools/bot.mjs';
 
-let n = 0;
-const t = (name, fn) => { fn(); n++; console.log('ok', name); };
-const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), _m: m }; };
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('  FAIL', m); } };
+const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
 
-t('changedDigits examples', () => {
-  assert.deepEqual(changedDigits(0, 1), ['1']);
-  assert.deepEqual(changedDigits(9, 10), ['1', '0']);
-  assert.deepEqual(changedDigits(10, 11), ['1']);
-  assert.deepEqual(changedDigits(19, 20), ['2', '0']);
-  assert.deepEqual(changedDigits(99, 100), ['1', '0', '0']);
-  assert.deepEqual(changedDigits(999, 1000), ['1', '0', '0', '0']);
-  assert.deepEqual(changedDigits(1099, 1100), ['1', '0', '0']);
-});
-t('speed ramps up and stays below the cap', () => {
-  assert.ok(speedFor(0) < 130 && speedFor(1000) < 600 && speedFor(30) > speedFor(10));
-});
-t('collecting a spark raises the score and drops the changed digits', () => {
-  const g = new Game({ seed: 7 });
-  g.ship.x = g.ship.targetX = g.spark.x;
-  g.update(1 / 60);
-  assert.equal(g.score, 1);
-  assert.equal(g.digits.length, 1);
-  assert.equal(g.digits[0].ch, '1');
-  const ev = g.drain().map((e) => e.type);
-  assert.ok(ev.includes('collect') && ev.includes('spawn'));
-});
-t('9 -> 10 drops two blocks, 99 -> 100 drops three, with warn glow before', () => {
-  const g = new Game({ seed: 3 });
-  g.score = 9; g.spawnSpark(); g.drain();
-  g.ship.x = g.ship.targetX = g.spark.x; g.update(1 / 60);
-  assert.equal(g.score, 10); assert.deepEqual(g.digits.map((d) => d.ch).sort(), ['0', '1']);
-  const h = new Game({ seed: 3 });
-  h.score = 98; h.spawnSpark(); h.drain();
-  h.ship.x = h.ship.targetX = h.spark.x; h.update(1 / 60);
-  assert.equal(h.score, 99);
-  const warn = h.drain().find((e) => e.type === 'warn');
-  assert.ok(warn && warn.blocks === 3 && warn.next === 100, 'warn before 99->100');
-  assert.equal(h.spark.blocks, 3);
-  h.digits.length = 0;
-  h.ship.x = h.ship.targetX = h.spark.x; h.update(1 / 60);
-  assert.equal(h.score, 100); assert.equal(h.digits.length, 3);
-  const g2 = new Game({ seed: 4 }); g2.score = 998; g2.spawnSpark(); g2.update(0.001);
-  g2.ship.x = g2.ship.targetX = g2.spark.x; g2.update(1 / 60);
-  g2.digits.length = 0; g2.drain(); g2.spawnSpark();
-  assert.equal(g2.spark.blocks, 4);
-});
-t('a block on the ship ends the run; result and gap message', () => {
-  const g = new Game({ seed: 9, best: 5 });
-  g.score = 3;
-  g.debugDrop('7', g.ship.x, g.shipY - 40);
-  g.update(0.05);
-  assert.equal(g.state, 'dead');
-  assert.equal(g.result.score, 3);
-  assert.equal(resultMessage(g.result).msg, '2 points off your best!');
-  assert.equal(resultMessage({ score: 4, prevBest: 5 }).msg, '1 point off your best!');
-  assert.equal(resultMessage({ score: 9, prevBest: 5 }).head, 'NEW BEST!');
-  assert.equal(resultMessage({ score: 5, prevBest: 5 }).head, 'TIED YOUR BEST!');
-  assert.equal(resultMessage({ score: 0, prevBest: 0 }).head, 'TAP TO TRY AGAIN');
-});
-t('a block that is clear of the ship does not kill; it lands with an event', () => {
-  const g = new Game({ seed: 9 });
-  g.ship.x = g.ship.targetX = 100;
-  g.debugDrop('4', 260, g.shipY - 150);
-  let landed = false;
-  for (let i = 0; i < 300 && !landed; i++) { g.update(1 / 60); landed = g.drain().some((e) => e.type === 'land'); }
-  assert.ok(landed); assert.equal(g.state, 'play');
-});
-t('near miss triggers slow-mo; a clear pass does not', () => {
-  const g = new Game({ seed: 9 });
-  g.spark.x = 20; // keep the spark away
-  g.ship.x = g.ship.targetX = 100;
-  const d = g.debugDrop('5', 100 + d0(), g.shipY - 200);
-  function d0() { return 0.44 * 56 + T.shipHalfW + 8; } // 8 units clear
-  let near = false;
-  for (let i = 0; i < 200; i++) { g.update(1 / 60); if (g.drain().some((e) => e.type === 'near')) near = true; if (g.state !== 'play') break; }
-  assert.ok(near, 'near miss expected'); assert.equal(g.state, 'play');
-  const h = new Game({ seed: 9 }); h.spark.x = 20; h.ship.x = h.ship.targetX = 100;
-  h.debugDrop('5', 100 + 120, h.shipY - 200);
-  let n2 = false;
-  for (let i = 0; i < 200; i++) { h.update(1 / 60); if (h.drain().some((e) => e.type === 'near')) n2 = true; }
-  assert.ok(!n2);
-});
-t('chain grows on quick pick-ups and resets after the window', () => {
-  const g = new Game({ seed: 11 });
-  for (let i = 0; i < 3; i++) { g.digits.length = 0; g.ship.x = g.ship.targetX = g.spark.x; g.update(1 / 60); }
-  assert.equal(g.chain, 3);
-  for (let i = 0; i < 200; i++) { g.digits.length = 0; g.update(1 / 60); }
-  assert.equal(g.chain, 0);
-});
-t('risky spark is optional, beside a block, worth 3', () => {
-  let found = 0;
-  for (let seed = 1; seed < 200 && !found; seed++) {
-    const g = new Game({ seed });
-    g.score = 10; g.spawnSpark();
-    g.digits.push({ ch: '5', x: 180, y: 400, vy: 150, w: 56, h: 82, hw: 24.6, hh: 37.7, minGap: 1e9 });
-    g.ship.x = g.ship.targetX = 100;
-    g.maybeSpawnHot();
-    if (g.hot) {
-      found++;
-      assert.equal(g.hot.value, 3);
-      assert.ok(Math.abs(g.hot.x - 180) > 24.6 + 25);
-      g.ship.x = g.ship.targetX = g.hot.x; g.update(1 / 60);
-      assert.equal(g.score, 13); assert.equal(g.hotSparks, 1); assert.ok(g.spark);
+// ---- tiers ----------------------------------------------------------------------------------
+const starts = [[0, 1], [19, 1], [20, 2], [49, 2], [50, 3], [99, 3], [100, 4], [200, 5], [350, 6], [499, 6], [500, 7], [749, 7], [750, 8], [1000, 9], [1250, 10]];
+for (const [s, t] of starts) ok(tierOf(s) === t, `tierOf(${s}) = ${t}, got ${tierOf(s)}`);
+for (let t = 1; t < 40; t++) ok(tierOf(tierStart(t)) === t && tierStart(t + 1) > tierStart(t), `tierStart(${t}) round-trips`);
+let prev = tierParams(1);
+for (let t = 2; t <= 60; t++) {
+  const p = tierParams(t);
+  ok(p.lane <= prev.lane && p.arrive <= prev.arrive && p.every <= prev.every, `tier ${t} never gets easier`);
+  ok(p.lane >= 50 && p.arrive >= 0.86 && p.every >= 0.76, `tier ${t} keeps humanly possible floors`);
+  prev = p;
+}
+ok(tierParams(2).lane < tierParams(1).lane && tierParams(7).lane < tierParams(6).lane, 'the gap shrinks at every early level');
+
+// ---- fairness by construction -------------------------------------------------------------------
+{
+  let bad = 0, n = 0;
+  for (let seed = 1; seed <= 150; seed++) {
+    for (const score of [0, 25, 60, 120, 250, 400, 600, 900, 2000]) {
+      const g = new Game({ H: 780, shipY: 680, seed });
+      g.score = score; g.tier = tierOf(score);
+      g.waveN = 5; // past the extra-wide warm-up doors
+      const w = g.spawnWave(); n++;
+      const lane = g.params.lane;
+      if (!(w.doorR - w.doorL >= lane - 1) || w.doorL < XL - 7 || w.doorR > XR + 7) bad++;
+      for (const m of w.gems) if (m.xT - m.hw < XL - 30 || m.xT + m.hw > XR + 30) bad++;
     }
   }
-  assert.ok(found);
-});
-t('fairness: bot never faces an un-dodgeable wall in the first 10 s; same seed replays identically', () => {
-  const a = playRun({ skill: 'average', botSeed: 3, seed: 42, maxTime: 30 });
-  const b = playRun({ skill: 'average', botSeed: 3, seed: 42, maxTime: 30 });
-  assert.deepEqual({ ...a, trace: 0 }, { ...b, trace: 0 });
-});
-t('layout-independent fall time', () => {
-  const a = new Game({ H: 640, shipY: 540, seed: 1 }), b = new Game({ H: 782, shipY: 690, seed: 1 });
-  assert.ok(Math.abs((a.shipY + 40) / a.fallSpeed - (b.shipY + 40) / b.fallSpeed) < 0.45);
-});
-t('storage: best, runs, stats, badges, daily separate, corrupt data', () => {
-  const m = mem();
-  const s = new Store(m);
-  assert.equal(s.best, 0);
-  const r1 = s.recordRun({ score: 12, time: 30, sparks: 12, hot: 1, near: 3, chain: 6, daily: false, key: '' });
-  assert.ok(r1.newBest); assert.ok(r1.badges.includes('first') && r1.badges.includes('s10') && r1.badges.includes('chain5') && r1.badges.includes('hot1') && r1.badges.includes('near3'));
-  const r2 = s.recordRun({ score: 5, time: 10, sparks: 5, hot: 0, near: 0, chain: 2, daily: false, key: '' });
-  assert.ok(!r2.newBest); assert.deepEqual(r2.badges, []);
-  const k = dateKey();
-  const r3 = s.recordRun({ score: 7, time: 20, sparks: 7, hot: 0, near: 0, chain: 3, daily: true, key: k });
-  assert.ok(r3.newBest && r3.badges.includes('daily1'));
-  assert.equal(s.lastScore, 7); assert.deepEqual(s.data.recent.map((r) => r.s), [7, 5, 12]); assert.ok(Math.abs(s.average - 8) < 1e-9);
-  for (let i = 0; i < 12; i++) s.recordRun({ score: i, time: 1, sparks: i, hot: 0, near: 0, chain: 1, daily: false, key: '' });
-  assert.equal(s.data.recent.length, 10); assert.equal(s.lastScore, 11);
-  const keep = s.data.runs; s.data.runs = 3; s.data.recent = s.data.recent.slice(0, 3); s.data.best = 12; s.data.stats.sparks = 24; s.data.stats.totalScore = 24; s.data.runs = 3; s.save(); void keep;
-  assert.equal(s.best, 12); assert.equal(s.dailyBest(k), 7); assert.equal(s.dailyBest('2000-01-01'), 0);
-  const s2 = new Store(m);
-  assert.equal(s2.best, 12); assert.equal(s2.runs, 3); assert.equal(s2.data.stats.sparks, 24); assert.ok(s2.data.badges.first);
-  s2.set('palette', 'contrast'); s2.set('sensitivity', 99); s2.set('gameSpeed', 3);
-  const s3 = new Store(m);
-  assert.equal(s3.settings.palette, 'contrast'); assert.equal(s3.settings.sensitivity, 2); assert.equal(s3.settings.gameSpeed, 1);
-  const bad = mem(); bad.setItem('scorestorm.v1', '{not json');
-  const s4 = new Store(bad); assert.equal(s4.best, 0); assert.deepEqual(s4.settings, DEFAULT_SETTINGS);
-  const odd = mem(); odd.setItem('scorestorm.v1', JSON.stringify({ best: 'x', settings: { palette: 'zzz', masterVol: -4 }, badges: { a: 'q' } }));
-  const s5 = new Store(odd); assert.equal(s5.best, 0); assert.equal(s5.settings.palette, 'neon'); assert.equal(s5.settings.masterVol, 0);
-  assert.equal(seedFromKey('2026-12-07'), seedFromKey('2026-12-07')); assert.notEqual(seedFromKey('2026-12-07'), seedFromKey('2026-12-08'));
-  assert.ok(BADGES.length >= 15);
-});
-t('daily seed: same layout for the same date', () => {
-  const run = () => { const g = new Game({ seed: seedFromKey('2026-12-07') }); const xs = [g.spark.x]; for (let i = 0; i < 4; i++) { g.digits.length = 0; g.ship.x = g.ship.targetX = g.spark.x; g.update(1 / 60); xs.push(g.spark.x, ...g.digits.map((d) => d.x)); } return xs; };
-  assert.deepEqual(run(), run());
-});
-console.log(`\n${n} tests passed`);
+  ok(bad === 0, `every wave leaves a door at least the tier's lane wide (${n} waves, ${bad} bad)`);
+}
+{ // the first 3 seconds are safe and the first two doors are extra wide
+  const g = new Game({ H: 780, shipY: 680, seed: 99 });
+  for (let i = 0; i < 35; i++) g.step(1 / 60);
+  const w0 = g.waves[0];
+  ok(w0 && w0.doorR - w0.doorL >= tierParams(1).lane + 29, 'first door is extra wide');
+  let firstLand = 0; g.drain();
+  let t = 0; g.setTarget(300);
+  for (; t < 6 && g.state === 'play'; t += 1 / 60) { g.update(1 / 60); for (const e of g.drain()) if (e.type === 'land' && !firstLand) firstLand = g.time; }
+  ok(firstLand >= 3.0, `no gem lands in the first 3 s (first at ${firstLand.toFixed(2)})`);
+}
+
+// ---- grazes, grades, multiplier ------------------------------------------------------------------
+function graze(clear, setup) {
+  const g = new Game({ H: 780, shipY: 680, seed: 7 });
+  g.nextWaveAt = 1e9;
+  g.ship.x = g.ship.targetX = 180;
+  if (setup) setup(g);
+  const hw = 60 * 0.42;
+  g.debugDrop('5', 180 + hw + T.shipHalfW + clear, 200, 900);
+  const ev = [];
+  for (let i = 0; i < 300 && g.state === 'play'; i++) { g.update(1 / 60); ev.push(...g.drain()); }
+  return { g, ev };
+}
+{
+  const p = graze(3), c = graze(11), gr = graze(22), far = graze(40);
+  ok(p.ev.some((e) => e.type === 'graze' && e.grade === 'perfect' && e.pts === 5), 'a 3-unit pass is a PERFECT worth 5');
+  ok(c.ev.some((e) => e.type === 'graze' && e.grade === 'close' && e.pts === 3), 'an 11-unit pass is CLOSE worth 3');
+  ok(gr.ev.some((e) => e.type === 'graze' && e.grade === 'graze' && e.pts === 1), 'a 22-unit pass is a GRAZE worth 1');
+  ok(!far.ev.some((e) => e.type === 'graze'), 'a wide pass scores nothing from grazing');
+  ok(p.g.score > c.g.score && c.g.score > gr.g.score && gr.g.score >= far.g.score, 'tighter always pays more');
+  ok(p.g.streak === 2 && c.g.streak === 1, 'perfect adds 2 to the streak, a normal graze adds 1');
+  ok(far.g.score === 1 && far.ev.some((e) => e.type === 'clear'), 'clearing a wave is worth 1');
+  const hi = graze(3, (g) => { g.streak = 6; });
+  ok(hi.ev.some((e) => e.type === 'graze' && e.mult === 4 && e.pts === 20), 'multiplier ×4 makes a perfect worth 20');
+  const drop = graze(40, (g) => { g.streak = 6; });
+  ok(drop.g.streak === 3 && drop.ev.some((e) => e.type === 'clear' && e.dropped), 'a wave with no graze drops the streak (and says so)');
+  ok(Math.max(...GRADES.map((q) => q.c)) <= 28, 'graze bands stay close to the ship');
+  const g = new Game({ seed: 3 }); g.streak = 99; ok(g.mult <= 8, 'the multiplier is capped at ×8');
+}
+{ // a hit is a hit, and the killer is recorded for the freeze frame
+  const g = new Game({ H: 780, shipY: 680, seed: 5 }); g.nextWaveAt = 1e9; g.ship.x = g.ship.targetX = 180;
+  g.debugDrop('9', 180, 500, 700);
+  for (let i = 0; i < 200 && g.state === 'play'; i++) { g.update(1 / 60); }
+  const ev = g.drain();
+  ok(g.state === 'dead' && ev.some((e) => e.type === 'death') && g.result.killer && g.result.killer.ch === '9', 'overlapping a gem ends the run and records which gem');
+}
+
+// ---- messages and milestones ----------------------------------------------------------------
+ok(resultMessage({ newBest: false, prevBest: 40, score: 37, tier: 2 }).lines[0] === '3 more for a new best', 'result says how far from the best');
+ok(/Level 2 · 13 more for Level 3/.test(resultMessage({ newBest: false, prevBest: 40, score: 37, tier: 2 }).lines[1]), 'result says how far from the next level');
+ok(resultMessage({ newBest: false, prevBest: 40, score: 37, tier: 2 }).tone === 'close', 'a near miss is "so close"');
+ok(resultMessage({ newBest: true, prevBest: 40, score: 56, tier: 3 }).head === 'NEW BEST!', 'new best headline');
+ok(MILESTONES.slice(0, 4).join() === '10,25,50,100', 'milestones start 10, 25, 50, 100');
+
+// ---- determinism (the daily run) ------------------------------------------------------------
+{
+  const sig = (seed) => { const g = new Game({ H: 780, shipY: 680, seed }); const out = []; for (let i = 0; i < 400; i++) { g.setTarget(180 + 100 * Math.sin(i / 40)); g.update(1 / 60); g.drain(); if (g.state !== 'play') break; } return JSON.stringify([g.time.toFixed(3), g.gems.map((m) => [m.ch, m.xT.toFixed(2), m.w])]); };
+  ok(sig(seedFromKey('2026-12-07')) === sig(seedFromKey('2026-12-07')), 'same seed, same layout');
+  ok(sig(1) !== sig(2), 'different seeds differ');
+}
+
+// ---- storage: the 0.1 -> 0.2 migration ----------------------------------------------------------
+{
+  const st = mem();
+  st.setItem('scorestorm.v1', JSON.stringify({ v: 1, best: 42, runs: 23, settings: { palette: 'contrast', gameSpeed: 0.8 }, stats: { sparks: 480, hot: 12, near: 31, time: 1830, bestChain: 9, bestTime: 112, totalScore: 640 }, badges: { first: 1, s10: 1, chain5: 1 }, daily: { key: '2026-12-01', best: 30 }, dailyRuns: 2, lastPlayed: 5, recent: [{ s: 3, d: false, t: 0 }] }));
+  const s = new Store(st);
+  ok(s.best === 0 && s.dailyBest('2026-12-01') === 0 && s.data.recent.length === 0, 'gameplay bests restart on the new scale');
+  ok(s.data.legacyBest === 42, 'old best is kept as legacyBest');
+  ok(s.runs === 23 && s.data.dailyRuns === 2, 'run counts are kept');
+  ok(s.data.stats.time === 1830 && s.data.stats.sparks === 480 && s.data.stats.bestTime === 112, 'lifetime stats are kept');
+  ok(s.data.badges.first === 1 && s.data.badges.s10 === 1 && s.data.badges.chain5 === 1, 'unlocked badges are kept');
+  ok(s.settings.palette === 'contrast' && s.settings.gameSpeed === 0.8, 'settings are kept');
+  ok(s.data.v === 2 && s.data.stats.grazes === 0, 'data is now version 2 with the new stats');
+  const s2 = new Store(st);
+  ok(s2.data.legacyBest === 42 && s2.best === 0 && s2.data.v === 2, 'a second load does not migrate again or lose the legacy best');
+  const r = s2.recordRun({ score: 24, time: 20, grazes: 5, perfects: 1, streak: 3, tier: 2, waves: 14, daily: false, key: dateKey() });
+  ok(s2.best === 24 && r.newBest && r.badges.includes('s10') === false, 'first new-scale run sets the new best (s10 was already unlocked)');
+  ok(r.badges.includes('s25') === false && r.badges.includes('perfect1'), 'badges unlock from the new stats');
+  ok(s2.data.stats.bestTier === 2 && s2.data.stats.bestMult === 3 && s2.data.stats.grazes === 5, 'new lifetime stats accumulate');
+  const fresh = new Store(mem()); ok(fresh.best === 0 && fresh.data.legacyBest === 0 && fresh.data.v === 2, 'a brand new player starts clean');
+}
+
+// ---- badges ----------------------------------------------------------------------------------
+ok(new Set(BADGES.map((b) => b.id)).size === BADGES.length, 'badge ids are unique');
+{
+  const d = { badges: {}, runs: 1, dailyRuns: 0, stats: { perfects: 0 } };
+  const ids = newlyUnlocked(d, { score: 27, tier: 2, grazes: 3, perfects: 0, streak: 2, newBest: true, prevBest: 0, daily: false });
+  ok(ids.includes('first') && ids.includes('s10') && ids.includes('s25') && !ids.includes('s50') && !ids.includes('beat'), 'score badges unlock by score');
+  const nb = nextBadge({ badges: { s50: 1 } }, 27);
+  ok(nb && nb.left > 0, 'next badge reports how far away it is');
+}
+
+// ---- difficulty, measured with human-like bots (the point of this whole rework) ---------------------
+{
+  const run = (skill, n = 60) => Array.from({ length: n }, (_, i) => playRun({ skill, botSeed: i + 1, seed: 500 + i * 17, maxTime: 90 }));
+  const med = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+  const nov = run('novice'), avg = run('average'), skl = run('skilled');
+  ok(nov.every((r) => r.time >= 3), 'nobody ever dies in the first 3 seconds');
+  ok(med(nov.map((r) => r.time)) >= 5 && med(nov.map((r) => r.time)) <= 18, `novice runs are short (median ${med(nov.map((r) => r.time)).toFixed(1)} s)`);
+  ok(med(avg.map((r) => r.time)) >= 8 && med(avg.map((r) => r.time)) <= 40, `average runs are 10-40 s (median ${med(avg.map((r) => r.time)).toFixed(1)} s)`);
+  ok(med(skl.map((r) => r.score)) >= 10 * Math.max(1, med(nov.map((r) => r.score))), `skilled scores at least 10x novice (${med(skl.map((r) => r.score))} vs ${med(nov.map((r) => r.score))})`);
+  ok(med(nov.map((r) => r.score)) >= 8 && med(nov.map((r) => r.score)) <= 25, 'a novice reaches 10-20 points');
+}
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

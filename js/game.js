@@ -139,8 +139,10 @@ export class Game {
     const str = String(this.score);
     const color = (this.tier - 1) % 5;
     const wave = { id: n, tier: this.tier, gems: [], alive: 0, grazes: 0, arrAbs, gap: P.lane, special, spawnT: this.time };
-    const mk = (xT, idx, adjacent) => {
-      const kind = special && adjacent ? special : 'plain';
+    // only ONE neighbour of the door misbehaves, so the extra room built into the lane is exactly what it needs
+    const sideDir = door.nL === 0 ? -1 : door.nL === count ? 1 : (r() < 0.5 ? 1 : -1);
+    const mk = (xT, idx, adjacent, dir) => {
+      const kind = special && adjacent && dir === sideDir ? special : 'plain';
       const gem = {
         ch: str[idx % str.length], xT, x0: this.counterX + (idx - (count - 1) / 2) * 10, y0: this.counterY, vy0: -T.pop, g,
         age: -(idx * 0.06 + extraDelay), w, h, hw, hh, kind, color, ph: r() * 6.28, amp: 11, dir: 0, splitY: this.counterY + 0.5 * D, splitT: 0,
@@ -150,11 +152,11 @@ export class Game {
     };
     let idx = 0;
     for (let i = 0; i < door.nL; i++) {
-      const gm = mk(XL + slot * (i + 0.5), idx++, i === door.nL - 1);
+      const gm = mk(XL + slot * (i + 0.5), idx++, i === door.nL - 1, 1);
       gm.dir = 1; wave.gems.push(gm);
     }
     for (let j = 0; j < count - door.nL; j++) {
-      const gm = mk(XR - slot * (count - door.nL - j - 0.5), idx++, j === 0);
+      const gm = mk(XR - slot * (count - door.nL - j - 0.5), idx++, j === 0, -1);
       gm.dir = -1; wave.gems.push(gm);
     }
     // guaranteed free stretch (hit edges, with the wobble/split already subtracted)
@@ -292,7 +294,8 @@ export class Game {
   debugDrop(ch, x, y = 100, vy = 0) {
     const wave = { id: -1, gems: [], alive: 1, grazes: 0, arrAbs: 0, gap: 0, tier: this.tier, doorL: 0, doorR: 0, doorC: 0 };
     const w = 60, h = 64;
-    const m = { ch, xT: x, x0: x, x, y, y0: y, vy0: vy, g: 0, age: T.slide + 1, w, h, hw: w * 0.42, hh: h * 0.43, kind: 'plain', color: 0, ph: 0, amp: 0, dir: 0, splitY: 1e9, splitT: 0, wave, minC: 1e9, rot: 0, spin: 0 };
+    const A = T.slide + 1;
+    const m = { ch, xT: x, x0: x, x, y, y0: y - vy * A, vy0: vy, g: 0, age: A, w, h, hw: w * 0.42, hh: h * 0.43, kind: 'plain', color: 0, ph: 0, amp: 0, dir: 0, splitY: 1e9, splitT: 0, wave, minC: 1e9, rot: 0, spin: 0 };
     wave.gems.push(m); this.gems.push(m); this.waves.push(wave);
     return m;
   }
