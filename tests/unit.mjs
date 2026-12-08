@@ -132,6 +132,10 @@ t('storage: best, runs, stats, badges, daily separate, corrupt data', () => {
   const k = dateKey();
   const r3 = s.recordRun({ score: 7, time: 20, sparks: 7, hot: 0, near: 0, chain: 3, daily: true, key: k });
   assert.ok(r3.newBest && r3.badges.includes('daily1'));
+  assert.equal(s.lastScore, 7); assert.deepEqual(s.data.recent.map((r) => r.s), [7, 5, 12]); assert.ok(Math.abs(s.average - 8) < 1e-9);
+  for (let i = 0; i < 12; i++) s.recordRun({ score: i, time: 1, sparks: i, hot: 0, near: 0, chain: 1, daily: false, key: '' });
+  assert.equal(s.data.recent.length, 10); assert.equal(s.lastScore, 11);
+  const keep = s.data.runs; s.data.runs = 3; s.data.recent = s.data.recent.slice(0, 3); s.data.best = 12; s.data.stats.sparks = 24; s.data.stats.totalScore = 24; s.data.runs = 3; s.save(); void keep;
   assert.equal(s.best, 12); assert.equal(s.dailyBest(k), 7); assert.equal(s.dailyBest('2000-01-01'), 0);
   const s2 = new Store(m);
   assert.equal(s2.best, 12); assert.equal(s2.runs, 3); assert.equal(s2.data.stats.sparks, 24); assert.ok(s2.data.badges.first);

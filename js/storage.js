@@ -60,7 +60,7 @@ export class Store {
   constructor(storage) {
     this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
     this.listeners = new Set();
-    this.data = { v: 1, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0 };
+    this.data = { v: 1, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] };
     this.fresh = true;
     this.load();
   }
@@ -79,6 +79,7 @@ export class Store {
           daily: d.daily && typeof d.daily.key === 'string' && Number.isFinite(d.daily.best) ? { key: d.daily.key, best: Math.max(0, Math.floor(d.daily.best)) } : { key: '', best: 0 },
           dailyRuns: Number.isFinite(d.dailyRuns) && d.dailyRuns > 0 ? Math.floor(d.dailyRuns) : 0,
           lastPlayed: Number.isFinite(d.lastPlayed) ? d.lastPlayed : 0,
+          recent: Array.isArray(d.recent) ? d.recent.filter((r) => r && Number.isFinite(r.s) && r.s >= 0).slice(0, 10).map((r) => ({ s: Math.floor(r.s), d: !!r.d, t: Number.isFinite(r.t) ? r.t : 0 })) : [],
         };
         this.fresh = false;
       }
@@ -127,15 +128,20 @@ export class Store {
     st.bestChain = Math.max(st.bestChain, run.chain);
     st.bestTime = Math.max(st.bestTime, run.time);
     d.lastPlayed = now;
+    d.recent.unshift({ s: run.score, d: !!run.daily, t: now });
+    d.recent.length = Math.min(d.recent.length, 10);
     const ids = newlyUnlocked(d, { ...run, newBest, prevBest: run.prevBest ?? prevBest });
     for (const id of ids) d.badges[id] = now;
     this.save();
     this.emit('best');
     return { newBest, badges: ids };
   }
+  /** Score of the most recent run (normal or daily), or null if none yet. */
+  get lastScore() { return this.data.recent.length ? this.data.recent[0].s : null; }
+  get average() { return this.data.runs ? this.data.stats.totalScore / this.data.runs : 0; }
   /** Days since the last run (0 if never played). Used only for a friendly welcome-back line. */
   daysAway(now = Date.now()) { return this.data.lastPlayed ? Math.floor((now - this.data.lastPlayed) / 86400000) : 0; }
-  resetAll() { const settings = this.data.settings; this.data = { v: 1, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0 }; this.save(); this.emit('best'); }
+  resetAll() { const settings = this.data.settings; this.data = { v: 1, best: 0, runs: 0, settings, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [] }; this.save(); this.emit('best'); }
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(key) { for (const fn of this.listeners) fn(key); }
 }
