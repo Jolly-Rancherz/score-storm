@@ -1,6 +1,6 @@
 /* Score Storm service worker: caches everything so the game plays offline.
    VERSION and ASSETS are rewritten by tools/build.mjs on every release. */
-const VERSION = 'dbd3c0d93a';
+const VERSION = '518b2116b7';
 const CACHE = 'score-storm-' + VERSION;
 const ASSETS = [
   "./",

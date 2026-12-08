@@ -92,6 +92,7 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   ok(res.score === '18' && res.bestSaved >= 0, 'score shown and run saved');
   await page.waitForTimeout(900);
   const rest = await page.evaluate(() => { const t0 = performance.now(); const r = document.getElementById('stage').getBoundingClientRect(); __ss.play.onPointerDown({ pointerId: 77, clientX: r.left + 100, clientY: 400 }); return { ms: performance.now() - t0, state: __ss.play.game.state, vis: !document.getElementById('result').hidden, score: __ss.play.game.score }; });
+  ok(await page.evaluate(() => !document.getElementById('hud').hidden && document.getElementById('btnPause').getBoundingClientRect().width > 0), 'pause button is back after restarting');
   ok(rest.state === 'play' && !rest.vis && rest.score === 0 && rest.ms < 30, `one tap restarts instantly (${rest.ms.toFixed(1)} ms)`);
   // finger held at the moment of death does not instantly restart
   const guard = await page.evaluate(() => {

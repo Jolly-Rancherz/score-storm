@@ -78,14 +78,14 @@ export class MenuScene {
     this.segs = targets.map((tg, i) => {
       const [tx, ty] = mid(tg.l);
       const s = i < src.length ? src[i] : null;
-      const o = { tx, ty, ta: ang(tg.l), len: len(tg.l), row: tg.row, delay: Math.random() * 0.18 };
+      const o = { tx, ty, ta: ang(tg.l), len: len(tg.l), row: tg.row, delay: Math.random() * 0.1 };
       if (s) {
         const [sx, sy] = mid(s);
         o.sx = sx; o.sy = sy; o.sa = ang(s); o.slen = len(s);
         o.vx = (Math.random() - 0.5) * 140; o.vy = -60 - Math.random() * 120; o.spin = (Math.random() - 0.5) * 12; o.rain = false;
       } else {
         o.sx = tx + (Math.random() - 0.5) * 120; o.sy = -60 - Math.random() * 260; o.sa = ang(tg.l) + (Math.random() - 0.5) * 3; o.slen = len(tg.l);
-        o.rain = true; o.delay = 0.55 + Math.random() * 0.3;
+        o.rain = true; o.delay = 0.12 + Math.random() * 0.3;
       }
       return o;
     });
@@ -138,7 +138,7 @@ export class MenuScene {
 
   drawIntro(ctx, pal) {
     const t = this.t, cols = this.colors(pal), b = this.rollBox;
-    const rollEnd = 0.55, breakAt = 0.62;
+    const rollEnd = 0.42, breakAt = 0.48;
     if (t < breakAt) {
       const p = Math.min(1, t / rollEnd);
       const val = Math.floor(999 * ease.out(p)) + (p >= 1 ? 0 : 0);
@@ -157,28 +157,28 @@ export class MenuScene {
       let x, y, a, len = s.len, alpha = 1;
       const T0 = tt - s.delay;
       if (!s.rain) {
-        const fall = 0.28;
+        const fall = 0.2;
         if (T0 < fall) { const q = Math.max(0, T0); x = s.sx + s.vx * q; y = s.sy + s.vy * q + 900 * q * q * 0.5; a = s.sa + s.spin * q; len = s.slen; }
         else {
-          const q = Math.min(1, (T0 - fall) / 0.42), e = ease.back(q);
+          const q = Math.min(1, (T0 - fall) / 0.32), e = ease.back(q);
           const fx = s.sx + s.vx * fall, fy = s.sy + s.vy * fall + 450 * fall * fall;
           x = fx + (s.tx - fx) * e; y = fy + (s.ty - fy) * e; a = lerpAngle(s.sa + s.spin * fall, s.ta, ease.out(q)); len = s.slen + (s.len - s.slen) * q;
           if (q >= 1) { x = s.tx; y = s.ty; a = s.ta; }
         }
       } else {
-        const q = Math.max(0, Math.min(1, T0 / 0.5)), e = ease.back(q);
+        const q = Math.max(0, Math.min(1, T0 / 0.38)), e = ease.back(q);
         x = s.sx + (s.tx - s.sx) * e; y = s.sy + (s.ty - s.sy) * e; a = lerpAngle(s.sa, s.ta, ease.out(q));
         alpha = Math.min(1, q * 3);
       }
       const dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
-      const settled = T0 > 0.7 || (s.rain && T0 > 0.5);
+      const settled = T0 > 0.55 || (s.rain && T0 > 0.4);
       drawLines(ctx, [[x - dx, y - dy, x + dx, y + dy]], { color: s.row ? pal.threat : pal.player, thick: this.thick, glow: settled ? 1 : 1.4, alpha });
     }
     // flash as the title locks in
-    const lock = tt - 0.78;
-    if (lock > 0 && lock < 0.25) {
+    const lock = tt - 0.8;
+    if (lock > 0 && lock < 0.22) {
       const g = ctx.createRadialGradient(this.app.view.cssW / 2, (this.y1 + this.titleBottom) / 2, 0, this.app.view.cssW / 2, (this.y1 + this.titleBottom) / 2, this.app.view.cssW * 0.7);
-      g.addColorStop(0, `rgba(255,255,255,${0.25 * (1 - lock / 0.25)})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      g.addColorStop(0, `rgba(255,255,255,${0.25 * (1 - lock / 0.22)})`); g.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = g; ctx.fillRect(0, 0, this.app.view.cssW, this.app.view.cssH);
     }
   }

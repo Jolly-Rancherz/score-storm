@@ -47,7 +47,7 @@ export class PlayScene {
     const v = this.app.view;
     this.game.setLayout(v.H, this.shipRow());
   }
-  restart() { this.start({ daily: this.dailyMode }); this.app.ui.hideResult(); }
+  restart() { this.start({ daily: this.dailyMode }); this.app.ui.hideResult(); this.app.ui.showHud(); }
 
   // ---- input ---------------------------------------------------------------------------------
   pos(e) { const r = this.app.view.stage.getBoundingClientRect(); return e.clientX - r.left; }
@@ -398,9 +398,9 @@ export class PlayScene {
       const t = fx.flash.life / fx.flash.max;
       const gr = ctx.createRadialGradient(w / 2, h / 2, h * 0.12, w / 2, h / 2, h * 0.72);
       gr.addColorStop(0, fx.flash.color + '00');
-      gr.addColorStop(1, fx.flash.color + Math.round(Math.min(1, fx.flash.a * t * 1.6) * 255).toString(16).padStart(2, '0'));
+      gr.addColorStop(1, fx.flash.color + Math.round(Math.min(1, fx.flash.a * t * 1.25) * 255).toString(16).padStart(2, '0'));
       ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-      ctx.globalAlpha = fx.flash.a * t * 0.35; ctx.fillStyle = fx.flash.color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
+      ctx.globalAlpha = fx.flash.a * t * 0.12; ctx.fillStyle = fx.flash.color; ctx.fillRect(0, 0, w, h); ctx.globalAlpha = 1;
     }
     if (this.banner && g.state === 'play') {
       const b = this.banner, t = b.t / b.max, e = Math.min(1, b.t / 0.25);
