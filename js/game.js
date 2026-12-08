@@ -13,7 +13,7 @@ export const WL = 26, WR = 334;            // inner edges of the two walls
 export const T = {
   r0: 11, shellR: 5, maxShells: 3,         // ball radius grows by shellR per shell
   spikeD: 15, hitD: 10, spikeTrim: 3,      // drawn spike depth, collision depth, forgiving trim at each end
-  g: 1150, hop: 300, hopMax: 520,          // gravity; hop speed of a quick tap and of a fully charged hold
+  g: 1150, hop: 320, hopMax: 520,          // gravity; hop speed of a quick tap and of a fully charged hold
   tapT: 0.09, chargeT: 0.4,                // a press shorter than tapT is a plain tap; the charge is full after chargeT seconds
   perfectC: 9, closeC: 22,                 // bounce grades: gap between ball and the nearest spike, world units
   inv: 0.8, growInv: 0.25,                 // safety blink after a crack, and a tiny grace when the ball grows
@@ -43,18 +43,18 @@ export const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 
 // ---- levels ---------------------------------------------------------------------------------------
 // Levels are still stepped by score (the badge, the banner and the unlock feats count them), but difficulty is a
 // continuous function of a fractional level, so nothing jumps when a level starts: every value is interpolated between
-// the knots below, and the features (blocks, sliding spikes) fade in over a level and a half instead of switching on.
+// the knots below, and the features (blocks, sliding spikes) fade in over two levels instead of switching on.
 const TIER_START = [0, 0, 10, 25, 50, 90, 140, 200];
 export function tierStart(tier) { return tier <= 7 ? TIER_START[tier] : 200 + 60 * (tier - 7); }
 export function tierOf(score) { let t = 1; while (score >= tierStart(t + 1)) t++; return t; }
 /** Fractional level for a score: 3.5 is halfway from the start of level 3 to the start of level 4. */
 export function levelAt(score) { const t = tierOf(score); return t + (score - tierStart(t)) / (tierStart(t + 1) - tierStart(t)); }
 //                level: 1    2    3    4    5    6    7    8
-const VX = [0, 236, 244, 252, 260, 267, 274, 281, 288];
-const VT = [0, 236, 252, 267, 281, 294, 306, 317, 327];
-const GMIN = [0, 120, 108, 100, 94, 90, 87, 85, 84];
-const SMIN = [0, 74, 86, 96, 106, 114, 121, 127, 133];
-const PSPIKE = [0, 0.76, 0.82, 0.86, 0.89, 0.915, 0.93, 0.945, 0.955];
+const VX = [0, 230, 236, 245, 254, 262, 270, 278, 286];
+const VT = [0, 230, 238, 253, 269, 283, 297, 311, 323];
+const GMIN = [0, 125, 120, 111, 103, 97, 92, 88, 86];
+const SMIN = [0, 70, 75, 85, 95, 104, 112, 120, 128];
+const PSPIKE = [0, 0.72, 0.75, 0.805, 0.85, 0.885, 0.91, 0.93, 0.945];
 const knot = (K, L) => { const i = Math.min(K.length - 2, Math.floor(L)), f = L - i; return K[i] + (K[i + 1] - K[i]) * f; };
 const ramp = (L, from, to, top) => top * Math.max(0, Math.min(1, (L - from) / (to - from)));
 /**
@@ -74,8 +74,8 @@ export function levelParams(L, dip = 0) {
     smin, smax: smin * 1.8 + 40,                           // length of a spike strip
     pSpike: Math.min(0.97, D <= 8 ? knot(PSPIKE, D) : PSPIKE[8] + 0.004 * over),
     nearBits: Math.min(0.65, 0.3 + 0.07 * (D - 1)),      // share of glow bits tucked right next to a spike
-    blockP: Math.min(0.6, ramp(D, 3.5, 5, 0.3) + 0.045 * Math.max(0, D - 5)),
-    moveP: Math.min(0.5, ramp(D, 4.5, 6, 0.25) + 0.035 * Math.max(0, D - 6)),
+    blockP: Math.min(0.55, ramp(D, 4, 6, 0.3) + 0.04 * Math.max(0, D - 6)),
+    moveP: Math.min(0.45, ramp(D, 5.5, 7.5, 0.25) + 0.03 * Math.max(0, D - 7.5)),
   };
 }
 /** The shaft at the start of a level (no breather). */
