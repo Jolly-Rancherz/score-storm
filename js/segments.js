@@ -13,6 +13,7 @@ const G = {
   S: 'a1 a2 f g1 g2 c d1 d2', C: 'a1 a2 f e d1 d2', O: 'a1 a2 b c d1 d2 e f', R: 'a1 a2 b f e g1 g2 k',
   E: 'a1 a2 f e d1 d2 g1', T: 'a1 a2 i l', M: 'f e b c h j',
   P: 'a1 a2 b f e g1 g2', L: 'f e d1 d2', A: 'a1 a2 b c e f g1 g2', Y: 'h j l',
+  H: 'f e b c g1 g2', F: 'a1 a2 f e g1',
   B: 'a1 a2 b c d1 d2 e f g1 g2', U: 'f e d1 d2 b c', N: 'f e b c h k', D: 'a1 i l d1 b c',
 };
 for (const k of Object.keys(G)) G[k] = G[k].split(' ');

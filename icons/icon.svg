@@ -3,7 +3,10 @@
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#101646"/><stop offset=".6" stop-color="#070B1F"/><stop offset="1" stop-color="#04061A"/></linearGradient>
     <radialGradient id="pinkGlow"><stop offset="0" stop-color="#FF2E93" stop-opacity=".38"/><stop offset="1" stop-color="#FF2E93" stop-opacity="0"/></radialGradient>
     <radialGradient id="cyanGlow"><stop offset="0" stop-color="#19E6FF" stop-opacity=".32"/><stop offset="1" stop-color="#19E6FF" stop-opacity="0"/></radialGradient>
-    <linearGradient id="streak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF2E93" stop-opacity="0"/><stop offset="1" stop-color="#FF2E93" stop-opacity=".9"/></linearGradient>
+    <radialGradient id="core" cx=".36" cy=".34" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#8cf2ff"/><stop offset="1" stop-color="#19E6FF"/></radialGradient>
+    <radialGradient id="shellInner" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#FFD23F" stop-opacity=".08"/><stop offset=".7" stop-color="#FFD23F" stop-opacity=".18"/><stop offset="1" stop-color="#FFD23F" stop-opacity=".5"/></radialGradient>
+    <radialGradient id="shellOuter" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#B98CFF" stop-opacity=".08"/><stop offset=".7" stop-color="#B98CFF" stop-opacity=".16"/><stop offset="1" stop-color="#B98CFF" stop-opacity=".5"/></radialGradient>
+    <linearGradient id="bit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#FFD23F"/><stop offset="1" stop-color="#b88a00"/></linearGradient>
     <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse"><path d="M64 0H0V64" fill="none" stroke="#5a82ff" stroke-width="1.5" opacity=".35"/></pattern>
     <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
     <filter id="glowS" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -13,39 +16,28 @@
     <rect width="512" height="512" rx="112" fill="url(#grid)" opacity=".5"/>
     <circle cx="150" cy="40" r="260" fill="url(#pinkGlow)"/>
     <circle cx="420" cy="500" r="240" fill="url(#cyanGlow)"/>
+    <g filter="url(#glowS)"><line x1="40" y1="0" x2="40" y2="512" stroke="#FF2E93" stroke-width="8"/><path d="M40 -8 L74 15 L40 38 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 38 L74 61 L40 84 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 84 L74 107 L40 130 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 130 L74 153 L40 176 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 176 L74 199 L40 222 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 222 L74 245 L40 268 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 268 L74 291 L40 314 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 314 L74 337 L40 360 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 360 L74 383 L40 406 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 406 L74 429 L40 452 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 452 L74 475 L40 498 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M40 498 L74 521 L40 544 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/></g>
+    <g filter="url(#glowS)"><line x1="472" y1="0" x2="472" y2="512" stroke="#FF2E93" stroke-width="8"/><path d="M472 -8 L438 15 L472 38 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 38 L438 61 L472 84 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 84 L438 107 L472 130 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 130 L438 153 L472 176 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 176 L438 199 L472 222 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 222 L438 245 L472 268 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 268 L438 291 L472 314 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 314 L438 337 L472 360 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 360 L438 383 L472 406 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 406 L438 429 L472 452 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 452 L438 475 L472 498 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/><path d="M472 498 L438 521 L472 544 Z" fill="#FF2E93" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/></g>
   <g transform="translate(256 256) scale(1) translate(-256 -256)">
-    <!-- motion streaks -->
-    <g stroke="url(#streak)" stroke-width="7" stroke-linecap="round" opacity=".9">
-      <line x1="196" y1="10" x2="196" y2="92"/><line x1="258" y1="-12" x2="258" y2="64"/><line x1="326" y1="14" x2="326" y2="86"/>
+    <!-- zigzag path of the fall -->
+    <polyline points="150,40 414,168 306,222" fill="none" stroke="#19E6FF" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity=".38" filter="url(#glowS)"/>
+    <polyline points="150,40 414,168 306,222" fill="none" stroke="#dffbff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+    <!-- bounce sparks on the right wall -->
+    <g stroke="#FFD23F" stroke-width="7" stroke-linecap="round" filter="url(#glowS)">
+      <line x1="372" y1="150" x2="344" y2="116"/><line x1="360" y1="184" x2="316" y2="190"/><line x1="384" y1="208" x2="352" y2="234"/>
     </g>
-    <!-- the falling digit, tilted -->
-    <g transform="rotate(14 256 190)">
-      <g stroke="#FF2E93" stroke-width="64" stroke-linecap="round" fill="none" filter="url(#glow)" opacity=".85">
-        <line x1="158" y1="98" x2="354" y2="98"/><line x1="354" y1="98" x2="336" y2="206"/><line x1="336" y1="206" x2="318" y2="306"/>
-      </g>
-      <g stroke="#FF2E93" stroke-width="56" stroke-linecap="round" fill="none">
-        <line x1="158" y1="98" x2="354" y2="98"/><line x1="354" y1="98" x2="336" y2="206"/><line x1="336" y1="206" x2="318" y2="306"/>
-      </g>
-      <g stroke="#fff" stroke-width="18" stroke-linecap="round" fill="none" opacity=".92">
-        <line x1="158" y1="98" x2="354" y2="98"/><line x1="354" y1="98" x2="336" y2="206"/><line x1="336" y1="206" x2="318" y2="306"/>
-      </g>
-      <!-- crack -->
-      <path d="M336 168 L316 190 L340 204 L312 232 L334 246 L316 272" fill="none" stroke="#070B1F" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-      <path d="M336 168 L316 190 L340 204 L312 232 L334 246 L316 272" fill="none" stroke="#FFD23F" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-      <!-- flying chips -->
-      <g fill="#FF2E93"><rect x="372" y="236" width="20" height="12" rx="3" transform="rotate(28 382 242)"/><rect x="292" y="318" width="16" height="10" rx="3" transform="rotate(-24 300 323)"/><rect x="360" y="296" width="12" height="9" rx="3" transform="rotate(50 366 300)"/></g>
-    </g>
-    <!-- tiny ship -->
-    <g transform="translate(262 428)" filter="url(#glowS)">
-      <path d="M0 -34 L28 24 L11 16 L0 28 L-11 16 L-28 24 Z" fill="#19E6FF"/>
-      <path d="M0 -34 L28 24 L11 16 L0 28 L-11 16 L-28 24 Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
-      <path d="M0 -12 L8 10 L-8 10 Z" fill="#070B1F"/>
-    </g>
-    <!-- sparks -->
-    <g fill="#FFD23F" filter="url(#glowS)">
-      <path d="M170 398 l7 -20 7 20 20 7 -20 7 -7 20 -7 -20 -20 -7z" />
-      <path d="M368 388 l5 -14 5 14 14 5 -14 5 -5 14 -5 -14 -14 -5z" />
-      <path d="M214 462 l4 -11 4 11 11 4 -11 4 -4 11 -4 -11 -11 -4z" />
+    <!-- glow bits -->
+    <g filter="url(#glowS)"><path d="M384 298 L398.4 318 L384 338 L369.6 318 Z" fill="url(#bit)" stroke="#fff8c8" stroke-width="2.5" stroke-linejoin="round"/><path d="M342 437 L352.8 452 L342 467 L331.2 452 Z" fill="url(#bit)" stroke="#fff8c8" stroke-width="2.5" stroke-linejoin="round"/></g>
+    <!-- the shelled ball -->
+    <g transform="translate(200 330)">
+      <circle r="128" fill="url(#shellOuter)" stroke="#B98CFF" stroke-width="9" filter="url(#glowS)"/>
+      <circle r="128" fill="none" stroke="#e6d9ff" stroke-width="3" opacity=".8"/>
+      <path d="M-92 -40 A104 104 0 0 1 -30 -100" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+      <circle r="92" fill="url(#shellInner)" stroke="#FFD23F" stroke-width="9" filter="url(#glowS)"/>
+      <circle r="92" fill="none" stroke="#fff4b8" stroke-width="3" opacity=".8"/>
+      <path d="M-62 -28 A70 70 0 0 1 -22 -66" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".85"/>
+      <circle r="56" fill="url(#core)" stroke="#dffbff" stroke-width="3" filter="url(#glowS)"/>
+      <ellipse cx="-18" cy="-22" rx="15" ry="10" fill="#fff" opacity=".9" transform="rotate(-30 -18 -22)"/>
     </g>
   </g>
 </svg>

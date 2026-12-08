@@ -1,6 +1,6 @@
-/* Score Storm service worker: caches everything so the game plays offline.
+/* Shellfall service worker: caches everything so the game plays offline.
    VERSION and ASSETS are rewritten by tools/build.mjs on every release. */
-const VERSION = 'a07faa3aa9';
+const VERSION = '77d17d7872';
 const CACHE = 'score-storm-' + VERSION;
 const ASSETS = [
   "./",
@@ -27,17 +27,23 @@ const ASSETS = [
   "./icons/startup/launch-828x1792.png",
   "./index.html",
   "./js/achievements.js",
+  "./js/ambient.js",
   "./js/audio.js",
   "./js/config.js",
   "./js/fx.js",
   "./js/game.js",
   "./js/haptics.js",
   "./js/main.js",
+  "./js/maps.js",
   "./js/menuscene.js",
   "./js/playscene.js",
   "./js/rng.js",
   "./js/segments.js",
+  "./js/sets.js",
+  "./js/shells.js",
+  "./js/soundpacks.js",
   "./js/storage.js",
+  "./js/trails.js",
   "./js/ui.js",
   "./js/view.js",
   "./manifest.webmanifest"

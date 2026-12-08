@@ -1,8 +1,20 @@
 // Loading animation and the home backdrop: a counter rolls 000 -> 999, the digits shatter and snap into the title.
 import { glyphLines, drawLines, drawGlyph, sprite, blit } from './segments.js';
+import { Ambient } from './ambient.js';
 
-const TITLE = ['SCORE', 'STORM'];
+const TITLE = ['SHELL', 'FALL'];
 const INTRO_LEN = 1.45;
+const LOAD = 2.0;    // the loading sweep takes about 2 s
+const BURST = 0.7;   // then the shell cracks open into the home screen
+// percentage over the 2 s sweep: quick start, a breather, a surge, a small pause, then a snap to 100
+const CURVE = [[0, 0], [0.3, 20], [0.55, 27], [0.95, 55], [1.2, 60], [1.6, 86], [1.85, 93], [2.0, 100]];
+function curveAt(t) {
+  for (let i = 1; i < CURVE.length; i++) {
+    const [t1, p1] = CURVE[i], [t0, p0] = CURVE[i - 1];
+    if (t <= t1) { const q = (t - t0) / (t1 - t0); return p0 + (p1 - p0) * (q * q * (3 - 2 * q)); }
+  }
+  return 100;
+}
 const ease = {
   out: (t) => 1 - Math.pow(1 - t, 3),
   back: (t) => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); },
@@ -18,12 +30,13 @@ export class MenuScene {
     this.flicker = { at: 2.2, letter: -1, t: 0 };
     this.px = 0; this.pxTarget = 0;
     this.amb = null;
+    this.ambient = new Ambient();
     this.layout();
   }
   get s() { return this.app.store.settings; }
 
   start({ intro }) {
-    this.mode = intro && !this.s.reduceMotion ? 'intro' : 'home';
+    this.mode = intro ? 'intro' : 'home';
     this.t = this.mode === 'intro' ? 0 : INTRO_LEN;
     this.done = this.mode === 'home';
     this.introUI = false;
@@ -31,7 +44,7 @@ export class MenuScene {
     this.buildAmbient();
     if (this.mode === 'home') this.app.ui.showHome();
   }
-  skip() { if (this.mode === 'intro') { this.t = INTRO_LEN; this.finishIntro(); } }
+  skip() { if (this.mode === 'intro' && this.burst < 0) { this.pct = 100; this.curveT = LOAD; this.ringPop = [1, 1, 1]; this.burst = 0; this.makeShards(); } }
   finishIntro() { if (this.mode !== 'home') { this.mode = 'home'; this.app.ui.showHome(); } }
 
   /** Title geometry in screen pixels, shared by the animation and the resting title. */
@@ -40,8 +53,7 @@ export class MenuScene {
     const w = v.cssW, h = v.cssH;
     const cwid = Math.min(54, (w * 0.84) / 6.2);
     this.cw = cwid; this.gap = cwid * 0.3; this.ch = cwid * 1.7; this.thick = cwid * 0.17;
-    const rowW = 5 * this.cw + 4 * this.gap;
-    this.x0 = (w - rowW - this.ch * 0.1) / 2;
+    this.rowW = TITLE.map((word) => word.length * this.cw + (word.length - 1) * this.gap);
     this.y1 = Math.max(v.safeTop + 40, h * 0.17);
     this.y2 = this.y1 + this.ch + this.cw * 0.7;
     this.titleBottom = this.y2 + this.ch;
@@ -50,47 +62,28 @@ export class MenuScene {
     this.letters = [];
     TITLE.forEach((word, row) => {
       [...word].forEach((c, i) => {
-        const x = this.x0 + i * (this.cw + this.gap), y = row ? this.y2 : this.y1;
+        const x = (w - this.rowW[row] - this.ch * 0.1) / 2 + i * (this.cw + this.gap), y = row ? this.y2 : this.y1;
         this.letters.push({ c, row, lines: glyphLines(c, x, y, this.cw, this.ch, { thick: this.thick }) });
       });
     });
-    if (this.mode === 'intro') this.buildIntro();
+    if (this.mode === 'intro' && !this.ready) this.buildIntro();   // re-layouts (resize) must not restart the loading sweep
   }
 
   buildIntro() {
-    const v = this.app.view;
-    const rolling = '999';
-    const cw = this.cw * 1.25, ch = this.ch * 1.25, gap = cw * 0.3;
-    const total = 3 * cw + 2 * gap;
-    this.rollBox = { cw, ch, gap, x: (v.cssW - total) / 2, y: v.cssH * 0.34 };
-    // source segments (the three lit 9s)
-    const src = [];
-    for (let i = 0; i < 3; i++) {
-      for (const l of glyphLines('9', this.rollBox.x + i * (cw + gap), this.rollBox.y, cw, ch, { thick: this.thick * 1.25 })) src.push(l);
-    }
-    const targets = [];
-    for (const L of this.letters) for (const l of L.lines) targets.push({ l, row: L.row });
-    // shuffle targets
-    for (let i = targets.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [targets[i], targets[j]] = [targets[j], targets[i]]; }
-    const mid = (l) => [(l[0] + l[2]) / 2, (l[1] + l[3]) / 2];
-    const ang = (l) => Math.atan2(l[3] - l[1], l[2] - l[0]);
-    const len = (l) => Math.hypot(l[2] - l[0], l[3] - l[1]);
-    this.segs = targets.map((tg, i) => {
-      const [tx, ty] = mid(tg.l);
-      const s = i < src.length ? src[i] : null;
-      const o = { tx, ty, ta: ang(tg.l), len: len(tg.l), row: tg.row, delay: Math.random() * 0.1 };
-      if (s) {
-        const [sx, sy] = mid(s);
-        o.sx = sx; o.sy = sy; o.sa = ang(s); o.slen = len(s);
-        o.vx = (Math.random() - 0.5) * 140; o.vy = -60 - Math.random() * 120; o.spin = (Math.random() - 0.5) * 12; o.rain = false;
-      } else {
-        o.sx = tx + (Math.random() - 0.5) * 120; o.sy = -60 - Math.random() * 260; o.sa = ang(tg.l) + (Math.random() - 0.5) * 3; o.slen = len(tg.l);
-        o.rain = true; o.delay = 0.12 + Math.random() * 0.3;
-      }
-      return o;
-    });
-    this.srcCount = src.length;
+    this.curveT = 0; this.curveStart = null; this.pct = 0; this.burst = -1; this.ringPop = [0, 0, 0]; this.snapFx = false;
+    // honest readiness: the page's own load (fonts, images) and the offline cache being installed
+    this.ready = { page: document.readyState === 'complete', sw: false };
+    if (!this.ready.page) window.addEventListener('load', () => { this.ready.page = true; }, { once: true });
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.ready.then(() => { this.ready.sw = true; }).catch(() => { this.ready.sw = true; });
+      setTimeout(() => { this.ready.sw = true; }, 6000);   // never hang on a service worker that fails to install
+    } else this.ready.sw = true;
+    // glow bits drifting up the shaft
+    this.loadBits = Array.from({ length: 5 }, (_, i) => ({ x: 70 + ((i * 71) % 220), y: (i * 173) % 800, v: 18 + (i * 13) % 26, ph: i * 1.7 }));
+    this.streaks = Array.from({ length: 14 }, (_, i) => ({ x: ((i * 97) % 340) + 10, len: 30 + ((i * 53) % 60), k: 0.7 + ((i * 29) % 10) / 10, o: (i * 211) % 1000 }));
+    this.shards = [];
   }
+  get assetsReady() { return this.ready.page && this.ready.sw; }
 
   buildAmbient() {
     const v = this.app.view;
@@ -108,12 +101,41 @@ export class MenuScene {
   onPointerDown() { if (this.mode === 'intro') this.skip(); }
   onPointerMove(e) { const r = this.app.view.stage.getBoundingClientRect(); this.pxTarget = ((e.clientX - r.left) / r.width - 0.5) * 2; }
 
+  updateIntro(dt) {
+    const calm = this.s.reduceMotion;
+    if (this.burst < 0) {
+      // wall-clock based, so the sweep takes ~2 s even when early frames are slow (clamped dt)
+      const nowS = performance.now() / 1000;
+      if (this.curveStart === undefined || this.curveStart === null) this.curveStart = nowS - dt;
+      this.curveT = nowS - this.curveStart;
+      let p = curveAt(Math.min(this.curveT, LOAD));
+      // honest: hold just under 100 until everything is really loaded, then snap
+      if (this.curveT >= LOAD && !this.assetsReady) p = Math.min(p, 96);
+      this.pct = Math.max(this.pct, p);
+      for (let i = 0; i < 3; i++) if (this.pct >= [33, 66, 100][i] - 0.01) this.ringPop[i] = Math.min(1, this.ringPop[i] + dt * 3.2);
+      if (this.pct >= 100) { this.burst = 0; this.makeShards(); }
+    } else {
+      this.burst += dt;
+      if (this.burst > (calm ? 0.3 : 0.18) && !this.introUI) { this.introUI = true; this.app.ui.showHome(true); }
+      if (this.burst >= (calm ? 0.35 : BURST)) this.finishIntro();
+    }
+    for (const q of this.shards) { q.life -= dt; q.vy += 520 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.rot += q.vr * dt; }
+    this.shards = this.shards.filter((q) => q.life > 0);
+  }
+  makeShards() {
+    const v = this.app.view, cx = v.cssW / 2, cy = this.ballY();
+    const n = this.s.reduceMotion ? 0 : 46, cols = ['#FFD23F', '#5CFFB0', '#B98CFF', '#ffffff', '#19E6FF'];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.3, sp = 180 + Math.random() * 320;
+      this.shards.push({ x: cx + Math.cos(a) * 60, y: cy + Math.sin(a) * 60, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 16, size: 4 + Math.random() * 9, life: 0.5 + Math.random() * 0.3, max: 0.8, color: cols[i % cols.length] });
+    }
+  }
+  ballY() { return this.app.view.cssH * 0.53; }
+
   update(dt) {
     this.t += dt;
-    if (this.mode === 'intro') {
-      if (this.t >= INTRO_LEN) this.finishIntro();
-      else if (this.t > INTRO_LEN - 0.22 && !this.introUI) { this.introUI = true; this.app.ui.showHome(true); }
-    }
+    if (this.mode === 'intro') this.updateIntro(dt);
+    if (!this.s.reduceMotion) for (const b of this.loadBits || []) { b.y -= b.v * dt; if (b.y < -30) b.y += this.app.view.cssH + 60; }
     this.px += (this.pxTarget - this.px) * (1 - Math.exp(-3 * dt));
     if (this.mode === 'home') {
       const calm = this.s.reduceMotion, v = this.app.view;
@@ -130,57 +152,184 @@ export class MenuScene {
   render() {
     const v = this.app.view, ctx = v.ctx, pal = v.pal;
     v.drawBackground(ctx, this.mode === 'home' && !this.s.reduceMotion ? this.t * 12 : 0, this.mode === 'intro' ? Math.min(1, this.t / 0.4) : 1);
+    if (pal.map) {
+      this.ambient.set(pal.map.ambient); this.ambient.update(1 / 60, this.s.reduceMotion);
+      ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+      this.ambient.draw(ctx, v.cssW, v.cssH, this.s.reduceMotion ? 0 : this.t * 30 * v.scale, pal.map, this.s.reduceMotion, 0);
+    }
     if (this.mode === 'intro') this.drawIntro(ctx, pal);
     else this.drawHome(ctx, pal);
   }
 
   colors(pal) { return [pal.player, pal.threat]; }
 
+  /** The loading scene: the Shellfall shaft, spiked walls, drifting glow bits and speed lines, the wordmark up top,
+   *  and a glowing outline ball in the middle that fills with liquid light from the bottom as the % climbs.
+   *  Gold, mint and lavender shell rings trace in at 33 / 66 / 100 %, then the shell cracks open into the home screen. */
   drawIntro(ctx, pal) {
-    const t = this.t, cols = this.colors(pal), b = this.rollBox;
-    const rollEnd = 0.42, breakAt = 0.48;
-    if (t < breakAt) {
-      const p = Math.min(1, t / rollEnd);
-      const val = Math.floor(999 * ease.out(p)) + (p >= 1 ? 0 : 0);
-      const str = String(val).padStart(3, '0');
-      const heat = Math.min(1, t / rollEnd);
-      for (let i = 0; i < 3; i++) {
-        drawGlyph(ctx, str[i], b.x + i * (b.cw + b.gap), b.y, b.cw, b.ch, {
-          color: i === 1 ? pal.threat : pal.player, ghost: pal.dim, thick: this.thick * 1.25, glow: 0.8 + heat * 0.8,
-        });
+    const v = this.app.view, w = v.cssW, h = v.cssH, calm = this.s.reduceMotion;
+    const sc = v.scale, WL = 26 * sc, WR = 334 * sc;   // the same shaft as gameplay (world is 360 wide)
+    const cx = w / 2, cy = this.ballY();
+    const burst = this.burst;
+    const fade = burst >= 0 ? Math.min(1, burst / (calm ? 0.3 : 0.45)) : 0;   // loading extras fade out into home
+    // speed lines rushing up
+    if (!calm) {
+      ctx.save(); ctx.strokeStyle = pal.player; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+      const span = h + 160;
+      for (const q of this.streaks) {
+        const y = h + 80 - ((((this.t * 90 * q.k) + q.o) % span) + span) % span;
+        ctx.globalAlpha = (0.05 + 0.06 * q.k) * (1 - fade);
+        ctx.beginPath(); ctx.moveTo(q.x * sc, y); ctx.lineTo(q.x * sc, y + q.len); ctx.stroke();
       }
-      if (t > rollEnd) { ctx.fillStyle = '#fff'; ctx.globalAlpha = (1 - (t - rollEnd) / (breakAt - rollEnd)) * 0.25; ctx.fillRect(0, b.y - 20, this.app.view.cssW, b.ch + 40); ctx.globalAlpha = 1; }
-      return;
+      ctx.restore();
     }
-    const tt = t - breakAt; // seconds since the break
-    for (const s of this.segs) {
-      let x, y, a, len = s.len, alpha = 1;
-      const T0 = tt - s.delay;
-      if (!s.rain) {
-        const fall = 0.2;
-        if (T0 < fall) { const q = Math.max(0, T0); x = s.sx + s.vx * q; y = s.sy + s.vy * q + 900 * q * q * 0.5; a = s.sa + s.spin * q; len = s.slen; }
-        else {
-          const q = Math.min(1, (T0 - fall) / 0.32), e = ease.back(q);
-          const fx = s.sx + s.vx * fall, fy = s.sy + s.vy * fall + 450 * fall * fall;
-          x = fx + (s.tx - fx) * e; y = fy + (s.ty - fy) * e; a = lerpAngle(s.sa + s.spin * fall, s.ta, ease.out(q)); len = s.slen + (s.len - s.slen) * q;
-          if (q >= 1) { x = s.tx; y = s.ty; a = s.ta; }
-        }
-      } else {
-        const q = Math.max(0, Math.min(1, T0 / 0.38)), e = ease.back(q);
-        x = s.sx + (s.tx - s.sx) * e; y = s.sy + (s.ty - s.sy) * e; a = lerpAngle(s.sa, s.ta, ease.out(q));
-        alpha = Math.min(1, q * 3);
+    // neon walls with pink spikes
+    const themed = !pal.solid && pal.map && pal.map.id !== 'neon';
+    const spike = pal.solid ? pal.threat : themed ? pal.threat : '#FF2E93', edge = pal.solid ? pal.text : themed ? (pal.spikeHi || '#FF7DBE') : '#FF7DBE';
+    ctx.save();
+    ctx.fillStyle = pal.solid ? '#000' : (pal.wall || 'rgba(10,14,44,0.92)');
+    ctx.fillRect(0, 0, WL, h); ctx.fillRect(WR, 0, w - WR, h);
+    ctx.strokeStyle = edge; ctx.lineWidth = 2; ctx.globalAlpha = 0.8;
+    if (!pal.solid) { ctx.shadowColor = spike; ctx.shadowBlur = 10; }
+    ctx.beginPath(); ctx.moveTo(WL, 0); ctx.lineTo(WL, h); ctx.moveTo(WR, 0); ctx.lineTo(WR, h); ctx.stroke();
+    ctx.restore();
+    const tooth = 15 * sc, th = 30 * sc, off = calm ? 0 : (this.t * 40) % th;
+    ctx.save();
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? WL : WR;
+      for (let y = -th + off - th; y < h + th; y += th) {
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - side * tooth, y + th / 2); ctx.lineTo(x, y + th); ctx.closePath();
+        const gr = ctx.createLinearGradient(0, y, 0, y + th);
+        gr.addColorStop(0, pal.solid ? spike : '#ff8cc6'); gr.addColorStop(0.5, spike); gr.addColorStop(1, pal.solid ? spike : '#8c0f4c');
+        if (!pal.solid) { ctx.shadowColor = spike; ctx.shadowBlur = 9; }
+        ctx.fillStyle = gr; ctx.fill(); ctx.shadowBlur = 0;
       }
-      const dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
-      const settled = T0 > 0.55 || (s.rain && T0 > 0.4);
-      drawLines(ctx, [[x - dx, y - dy, x + dx, y + dy]], { color: s.row ? pal.threat : pal.player, thick: this.thick, glow: settled ? 1 : 1.4, alpha });
     }
-    // flash as the title locks in
-    const lock = tt - 0.8;
-    if (lock > 0 && lock < 0.22) {
-      const g = ctx.createRadialGradient(this.app.view.cssW / 2, (this.y1 + this.titleBottom) / 2, 0, this.app.view.cssW / 2, (this.y1 + this.titleBottom) / 2, this.app.view.cssW * 0.7);
-      g.addColorStop(0, `rgba(255,255,255,${0.25 * (1 - lock / 0.22)})`); g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, this.app.view.cssW, this.app.view.cssH);
+    ctx.restore();
+    // glow bits drifting up
+    for (const b of this.loadBits) {
+      const x = b.x * sc + (calm ? 0 : Math.sin(this.t * 1.5 + b.ph) * 6), y = b.y;
+      ctx.save(); ctx.globalAlpha = (0.55 + 0.35 * Math.sin(this.t * 4 + b.ph)) * (1 - fade);
+      if (!pal.solid) { ctx.shadowColor = pal.spark; ctx.shadowBlur = 14; }
+      ctx.beginPath(); ctx.moveTo(x, y - 11); ctx.lineTo(x + 8, y); ctx.lineTo(x, y + 11); ctx.lineTo(x - 8, y); ctx.closePath();
+      ctx.fillStyle = pal.spark; ctx.fill(); ctx.strokeStyle = '#fff8c8'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.restore();
     }
+    // wordmark: drawn where it rests on the home screen, so the hand-off is seamless
+    this.drawTitle(ctx, pal, 1);
+
+    // ---- the filling ball ------------------------------------------------------------------------
+    const R0 = Math.min(46, w * 0.125), rings = [R0 + 16, R0 + 31, R0 + 46];
+    const RING_COLS = pal.solid ? [pal.spark, '#FFFFFF', pal.warn] : ['#FFD23F', '#5CFFB0', '#B98CFF'];
+    const pct = this.pct, fill = pct / 100;
+    const ballFade = 1 - fade;
+    const zoom = burst >= 0 && !calm ? 1 + 0.25 * Math.sin(Math.min(1, burst / 0.3) * Math.PI) : 1;
+    ctx.save(); ctx.globalAlpha = ballFade; ctx.translate(cx, cy); ctx.scale(zoom, zoom);
+    // shell rings tracing in clockwise from the top at 33 / 66 / 100
+    rings.forEach((rr, i) => {
+      const pop = this.ringPop[i], col = RING_COLS[i];
+      ctx.save();
+      ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.globalAlpha = ballFade * 0.16; ctx.lineWidth = 2; ctx.stroke();
+      if (pop > 0) {
+        const e = ease.out(pop), burstOut = burst >= 0 ? (calm ? 0 : burst * 160) : 0;
+        ctx.globalAlpha = ballFade * (0.6 + 0.4 * pop);
+        ctx.beginPath(); ctx.arc(0, 0, rr + burstOut, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * e);
+        ctx.strokeStyle = col; ctx.lineWidth = 4.5;
+        if (!pal.solid) { ctx.shadowColor = col; ctx.shadowBlur = 14; }
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+    // outline ball
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, 0, R0, 0, 6.3);
+    ctx.strokeStyle = pal.player; ctx.lineWidth = 3.5;
+    if (!pal.solid) { ctx.shadowColor = pal.player; ctx.shadowBlur = 16; }
+    ctx.stroke();
+    // liquid light fill from the bottom
+    ctx.clip();
+    const top = R0 - 2 * R0 * fill;
+    ctx.beginPath();
+    const amp = calm ? 0 : 3.2 * (1 - Math.abs(fill - 0.5) * 1.2);
+    for (let x = -R0 - 4; x <= R0 + 4; x += 3) ctx.lineTo(x, top + Math.sin(x * 0.09 + this.t * 6) * amp + Math.sin(x * 0.04 - this.t * 3.5) * amp * 0.6);
+    ctx.lineTo(R0 + 4, R0 + 4); ctx.lineTo(-R0 - 4, R0 + 4); ctx.closePath();
+    const lg = ctx.createLinearGradient(0, top, 0, R0);
+    lg.addColorStop(0, '#b9f7ff'); lg.addColorStop(0.25, pal.player); lg.addColorStop(1, pal.solid ? pal.player : '#0b7fa8');
+    ctx.fillStyle = lg; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let x = -R0 - 4; x <= R0 + 4; x += 3) ctx.lineTo(x, top + Math.sin(x * 0.09 + this.t * 6) * amp + Math.sin(x * 0.04 - this.t * 3.5) * amp * 0.6);
+    ctx.stroke();
+    // rising bubbles in the liquid
+    if (!calm && fill > 0.05) for (let i = 0; i < 5; i++) {
+      const by = R0 - ((this.t * (22 + i * 7) + i * 31) % (2 * R0 * fill)), bx = Math.sin(i * 2.1) * R0 * 0.55;
+      ctx.globalAlpha = ballFade * 0.5; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(bx, by, 2 + (i % 3), 0, 6.3); ctx.stroke();
+    }
+    ctx.restore();
+    // glass highlight
+    ctx.save(); ctx.globalAlpha = ballFade * 0.8; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, R0 - 8, Math.PI * 1.12, Math.PI * 1.4); ctx.stroke(); ctx.restore();
+    ctx.restore();
+
+    // shards from the crack
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const q of this.shards) {
+      ctx.globalAlpha = Math.min(1, q.life / q.max * 1.5); ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.rot);
+      ctx.fillStyle = q.color; ctx.beginPath(); ctx.moveTo(-q.size / 2, q.size / 3); ctx.lineTo(0, -q.size / 2); ctx.lineTo(q.size / 2, q.size / 4); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    if (burst >= 0 && burst < 0.25 && !calm) {   // flash as it cracks
+      ctx.save(); ctx.globalAlpha = 0.35 * (1 - burst / 0.25); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.restore();
+    }
+
+    // ---- percentage in the game's segment font ---------------------------------------------------
+    const str = String(Math.floor(pct + 1e-6));
+    const dw = Math.min(30, w * 0.08), dh = dw * 1.7, gap = dw * 0.3, pw = dw * 0.78;
+    const total = str.length * dw + (str.length - 1) * gap + gap * 1.2 + pw;
+    let x = cx - total / 2;
+    const py = Math.min(h - dh - 60, cy + rings[2] + 46);
+    const snap = pct >= 100 ? 1 : 0;
+    const bump = snap && burst >= 0 ? 1 + 0.18 * Math.max(0, 1 - burst / 0.25) : 1;
+    ctx.save(); ctx.globalAlpha = ballFade; ctx.translate(cx, py + dh / 2); ctx.scale(bump, bump); ctx.translate(-cx, -(py + dh / 2));
+    for (const ch of str) { drawGlyph(ctx, ch, x, py, dw, dh, { color: snap ? pal.spark : pal.text, ghost: pal.dim, core: '#ffffff', glow: 1 }); x += dw + gap; }
+    // percent sign to the right of the digits: two rings and a slash
+    ctx.save(); ctx.strokeStyle = snap ? pal.spark : pal.text; ctx.lineCap = 'round';
+    if (!pal.solid) { ctx.shadowColor = snap ? pal.spark : pal.player; ctx.shadowBlur = 10; }
+    const px0 = x + gap * 0.2, lr = pw * 0.2;
+    ctx.lineWidth = dw * 0.12;
+    ctx.beginPath(); ctx.moveTo(px0 + pw - lr * 0.6, py + dh * 0.1); ctx.lineTo(px0 + lr * 0.6, py + dh * 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(px0 + lr * 1.1, py + dh * 0.2, lr, 0, 6.3); ctx.stroke();
+    ctx.beginPath(); ctx.arc(px0 + pw - lr * 1.1, py + dh * 0.8, lr, 0, 6.3); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    ctx.save(); ctx.globalAlpha = ballFade * 0.6; ctx.textAlign = 'center'; ctx.font = `800 11px ${FONT}`;
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '4px';
+    ctx.fillStyle = pal.text; ctx.fillText(snap ? 'READY' : 'LOADING', cx, py + dh + 22);
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+    ctx.restore();
+  }
+
+  /** The Shellfall wordmark (SHELL in cyan over FALL in pink) with its tagline. */
+  drawTitle(ctx, pal) {
+    const v = this.app.view, calm = this.s.reduceMotion;
+    const breathe = calm ? 1 : 0.92 + 0.12 * Math.sin(this.t * 1.7);
+    const f = this.flicker;
+    let n = 0;
+    for (const L of this.letters) {
+      let alpha = 1, glow = breathe;
+      if (!calm && f.letter === n) {
+        const k = Math.floor(f.t * 30) % 5;
+        alpha = [0.25, 1, 0.15, 0.8, 0.4][k]; glow = 0.4;
+      }
+      drawLines(ctx, L.lines, { color: L.row ? pal.threat : pal.player, thick: this.thick, glow, alpha });
+      n++;
+    }
+    ctx.textAlign = 'center'; ctx.font = `800 ${Math.max(11, Math.round(this.cw * 0.25))}px ${FONT}`;
+    ctx.fillStyle = 'rgba(234,242,255,0.6)';
+    const tag = 'BOUNCE · GROW SHELLS · FALL';
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '3px';
+    ctx.fillText(tag, v.cssW / 2, this.titleBottom + this.cw * 0.7);
+    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
   }
 
   drawHome(ctx, pal) {
@@ -196,25 +345,7 @@ export class MenuScene {
       blit(ctx, sp, a.x + ox - w / 2, a.y - a.h, w, a.h);
     }
     ctx.globalAlpha = 1;
-    // title
-    const breathe = calm ? 1 : 0.92 + 0.12 * Math.sin(this.t * 1.7);
-    const f = this.flicker;
-    let n = 0;
-    for (const L of this.letters) {
-      let alpha = 1, glow = breathe;
-      if (!calm && f.letter === n) {
-        const k = Math.floor(f.t * 30) % 5;
-        alpha = [0.25, 1, 0.15, 0.8, 0.4][k]; glow = 0.4;
-      }
-      drawLines(ctx, L.lines, { color: L.row ? pal.threat : pal.player, thick: this.thick, glow, alpha });
-      n++;
-    }
-    ctx.textAlign = 'center'; ctx.font = `800 ${Math.max(11, Math.round(this.cw * 0.25))}px ${FONT}`;
-    ctx.fillStyle = 'rgba(234,242,255,0.6)';
-    const tag = 'BOUNCE THROUGH THE STORM';
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '3px';
-    ctx.fillText(tag, v.cssW / 2, this.titleBottom + this.cw * 0.7);
-    if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '0px';
+    this.drawTitle(ctx, pal);
   }
 }
 

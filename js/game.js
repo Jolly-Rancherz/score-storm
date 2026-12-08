@@ -1,4 +1,4 @@
-// Score Storm 0.4 "Shell Bounce": pure game simulation (no DOM, canvas or audio) so bots can play it in Node.
+// Shellfall 0.4 "Shell Bounce": pure game simulation (no DOM, canvas or audio) so bots can play it in Node.
 //
 // A glowing ball falls down a shaft between two spiked walls, bouncing from wall to wall on its own. One tap
 // is a small hop, which lets you choose where on the wall you bounce. You start with no spare lives: glow bits
@@ -18,7 +18,7 @@ export const T = {
   playerFrac: 0.36,                        // where the ball sits on screen
   pickR: 15,                               // soft "vacuum" on glow bits
   blockR: 15,
-  slowScale: 0.5, slowTime: 0.18,
+  slowScale: 0.45, slowTime: 0.24,
   safeStart: 640,                          // no spikes this far into the shaft: the first seconds are free
 };
 export const rOf = (shells) => T.r0 + T.shellR * shells;
@@ -109,6 +109,7 @@ export class Game {
     this.time = 0; this.realTime = 0; this.deadT = 0;
     this.score = 0; this.tier = 1; this.combo = 0; this.bestMult = 1; this.perfRun = 0;
     this.grazes = 0; this.perfects = 0; this.bounces = 0; this.bits = 0; this.shellsEarned = 0; this.cracks = 0; this.maxShells = 0;
+    this.fullFrom = null; this.fullLevels = 0;   // levels cleared while carrying 3 shells, in a row (for collection unlocks)
     this.events = [];
     this.ball = { x: W / 2, y: 0, vx: VX[1], vy: 120, shells: 0 };
     this.inv = 0; this.lastTap = -1; this.canTurn = true;
@@ -289,6 +290,7 @@ export class Game {
     const b = this.ball;
     if (b.shells >= T.maxShells) { this.emit('shell', { source, shells: b.shells, full: true }); this.addScore(10); return; }
     b.shells++; this.shellsEarned++;
+    if (b.shells >= T.maxShells && this.fullFrom === null) this.fullFrom = this.tier;
     this.maxShells = Math.max(this.maxShells, b.shells);
     this.inv = Math.max(this.inv, T.growInv);
     // growing must never push you into a wall
@@ -298,7 +300,7 @@ export class Game {
   hit(hz) {
     const b = this.ball;
     if (b.shells > 0) {
-      b.shells--; this.cracks++;
+      b.shells--; this.cracks++; this.fullFrom = null;
       this.inv = T.inv; this.combo = 0; this.perfRun = 0;
       const r = this.r; b.x = Math.max(WL + r, Math.min(WR - r, b.x));
       this.emit('crack', { x: b.x, y: b.y, shells: b.shells, kind: hz.kind });
@@ -313,6 +315,8 @@ export class Game {
     while (tierOf(this.score) > this.tier) {
       const prev = this.params;
       this.tier++;
+      // cleared a level while holding 3 shells the whole time?
+      if (this.fullFrom !== null && this.ball.shells >= T.maxShells) this.fullLevels = Math.max(this.fullLevels, this.tier - this.fullFrom);
       const P = this.params;
       this.emit('tier', { tier: this.tier, speed: P.vt, prevSpeed: prev.vt, note: tierNote(this.tier) });
     }
@@ -338,7 +342,7 @@ export class Game {
     this.result = {
       score: this.score, prevBest: this.prevBest, best: this.best, newBest, tier: this.tier,
       grazes: this.grazes, perfects: this.perfects, streak: this.bestMult, waves: this.bounces,
-      bits: this.bits, shellsEarned: this.shellsEarned, cracks: this.cracks, maxShells: this.maxShells,
+      bits: this.bits, shellsEarned: this.shellsEarned, cracks: this.cracks, maxShells: this.maxShells, fullLevels: this.fullLevels,
       time: this.time, daily: this.daily, seed: this.seed, killer,
     };
     this.emit('death', { x: b.x, y: b.y, result: this.result, hz });

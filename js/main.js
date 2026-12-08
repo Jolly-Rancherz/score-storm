@@ -1,4 +1,4 @@
-// Score Storm: boot, scene switching, main loop, pause rules and settings plumbing.
+// Shellfall: boot, scene switching, main loop, pause rules and settings plumbing.
 import { Store } from './storage.js';
 import { Sound } from './audio.js';
 import { Haptics } from './haptics.js';
@@ -33,10 +33,11 @@ function applySettings() {
   if (meta) meta.content = app.view.pal.bg;
   app.play.fx.calm = s.reduceMotion; app.play.fx.noShake = s.reduceShake;
   if (app.play.game) app.play.game.speedMul = s.gameSpeed;
+  const pk = store.soundPack; app.sound.pack = pk && pk.style ? pk : null;
 }
 let lastPalette = store.settings.palette;
 store.on((k) => {
-  if (k === 'palette') { clearSprites(); app.view.buildBackground(); lastPalette = store.settings.palette; }
+  if (k === 'palette' || k === 'map') { clearSprites(); app.view.buildBackground(); lastPalette = store.settings.palette; }
   if (k === 'gameSpeed' && app.play.game) app.play.game.speedMul = store.settings.gameSpeed;
   applySettings();
 });
@@ -44,33 +45,35 @@ applySettings();
 
 // ---- navigation -------------------------------------------------------------------------------
 function goMenu() {
-  app.sound.stopMusic();
+  app.sound.setMusicScene('home');
+  if (app.sound.live) app.sound.startMusic();
   app.play.paused = false;
   app.ui.hidePause(); app.ui.hideResult(); app.ui.hideHud();
   scene = app.menu; app.scene = 'menu';
   app.menu.start({ intro: false });
 }
 function goPlay(daily) {
+  app.ui.hidePop();
   app.sound.init(); app.sound.resume();
   app.ui.hideHome(); app.ui.hideResult(); app.ui.hidePause(); app.ui.showHud();
   scene = app.play; app.scene = 'play';
   app.play.start({ daily });
-  app.sound.startMusic();
+  app.sound.startMusic(); app.sound.setMusicScene('play'); app.sound.setIntensity(1);
 }
 function pauseGame() {
   const p = app.play;
   if (app.scene !== 'play' || !p.game || p.game.state !== 'play' || p.paused) return;
   p.paused = true; p.pointers.clear(); p.primary = null; p.keys.left = p.keys.right = false;
-  app.sound.stopMusic();
+  app.sound.setMusicScene('pause');
   app.ui.showPause();
 }
 function resumeGame() {
   const p = app.play;
-  p.paused = false; app.ui.hidePause(); app.sound.resume(); app.sound.startMusic();
+  p.paused = false; app.ui.hidePause(); app.sound.resume(); app.sound.startMusic(); app.sound.setMusicScene('play');
 }
 app.ui.on({
   play: goPlay, menu: goMenu, pause: pauseGame, resume: resumeGame,
-  restart: () => { app.ui.hidePause(); app.play.paused = false; app.play.restart(); app.sound.startMusic(); },
+  restart: () => { app.ui.hidePause(); app.play.paused = false; app.play.restart(); app.sound.startMusic(); app.sound.setMusicScene('play'); },
 });
 
 // ---- input -------------------------------------------------------------------------------------

@@ -31,7 +31,7 @@ async function drag(page, fromX, toX, y = 600, steps = 8) {
 }
 async function skipIntroAndPlay(page, daily = false) {
   await page.evaluate(() => __ss.menu.skip());
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(900);
   await page.click(daily ? '#btnDaily' : '#btnPlay', { force: true });
   await page.waitForTimeout(150);
 }
@@ -52,7 +52,8 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
   const { ctx, page } = await open(w, h);
   ok(await page.evaluate(() => __ss.menu.mode) === 'intro', 'loading animation starts');
   await page.mouse.click(w / 2, h / 2);
-  ok(await page.evaluate(() => __ss.menu.mode) === 'home', 'tap skips the loading animation');
+  await page.waitForTimeout(1500);
+  ok(await page.evaluate(() => __ss.menu.mode) === 'home', 'tap skips the loading animation (through the shell burst)');
   await page.waitForTimeout(200);
   const lay = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -142,7 +143,7 @@ for (const [w, h] of [[393, 852], [430, 932], [360, 740]]) {
 console.log('\n=== upgrade from a 0.1.0 save ===');
 {
   const { ctx, page } = await open(393, 852, OLD);
-  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(150);
+  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(900);
   const d = await page.evaluate(() => ({ best: hBest.textContent, d: JSON.parse(localStorage.getItem('scorestorm.v1')), pal: document.documentElement.dataset.palette }));
   ok(d.best === '0' && d.d.v === 4 && d.d.legacyBest === 42 && d.d.runs === 23 && d.d.stats.time === 1830 && d.d.badges.first === 1, 'old best moved to legacyBest; runs, time and badges kept');
   ok(d.pal === 'contrast', 'old settings still apply');
@@ -162,7 +163,7 @@ console.log('\n=== settings ===');
 {
   const { ctx, page } = await open(393, 852);
   await page.evaluate(() => __ss.menu.skip());
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(900);
   await page.tap('#btnGear', { force: true });
   const clickSeg = (label, text) => page.evaluate(([l, t]) => { const g = document.querySelector(`[aria-label="${l}"]`); [...g.children].find((b) => b.textContent === t).click(); }, [label, text]);
   const clickSwitch = (label) => page.evaluate((l) => document.querySelector(`input[aria-label="${l}"]`).click(), label);
@@ -194,7 +195,9 @@ console.log('\n=== settings ===');
   const persisted = await page.evaluate(() => ({ s: __ss.store.settings, pal: document.documentElement.dataset.palette, rm: document.documentElement.classList.contains('rm') }));
   ok(persisted.s.palette === 'contrast' && persisted.s.largeText && persisted.s.leftHanded && persisted.s.reduceMotion && persisted.s.reduceShake && persisted.s.gameSpeed === 0.65 && persisted.s.tapAction === 'turn' && Math.abs(persisted.s.masterVol - 0.3) < 0.01 && persisted.s.haptics === false, 'all settings persist after reload');
   ok(persisted.pal === 'contrast' && persisted.rm, 'persisted settings are applied on boot');
-  ok(await page.evaluate(() => __ss.menu.mode) === 'home', 'reduce motion skips the loading animation');
+  const rmIntro = await page.evaluate(() => __ss.menu.mode);
+  await page.waitForTimeout(3500);
+  ok(rmIntro === 'intro' && await page.evaluate(() => __ss.menu.mode) === 'home', 'reduce motion still shows the calm loading animation, then home');
   ok(page.errs.length === 0, 'no console errors ' + JSON.stringify(page.errs));
   await ctx.close();
 }
@@ -238,7 +241,7 @@ console.log('\n=== scores, daily, stats ===');
   await page.tap('#btnStatsDone', { force: true });
   await page.evaluate(() => { __ss.store.data.lastPlayed = Date.now() - 5 * 86400000; __ss.store.save(); });
   await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(100);
-  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(100);
+  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(900);
   ok(/Welcome back/.test(await page.evaluate(() => welcome.textContent)), 'welcome-back line after days away');
   await page.evaluate(() => localStorage.setItem('scorestorm.v1', '{oops')); await page.reload({ waitUntil: 'load' });
   ok(await page.evaluate(() => __ss.store.best === 0 && !!__ss.menu), 'corrupt save falls back to defaults');
@@ -250,7 +253,7 @@ console.log('\n=== scores, daily, stats ===');
   await page.reload({ waitUntil: 'load' }).catch(() => {});
   await page.waitForTimeout(500);
   ok(await page.evaluate(() => !!window.__ss && __ss.menu.mode), 'loads with no network');
-  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(80);
+  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(900);
   await page.click('#btnPlay', { force: true }); await page.waitForTimeout(200);
   ok((await st(page)).state === 'play', 'plays offline');
   ok(page.errs.length === 0, 'no console errors ' + JSON.stringify(page.errs));

@@ -204,5 +204,44 @@ for (const id of ['first', 's10', 's25', 's50', 's100', 's250', 's500', 's1000',
   ok(med(exp.map((r) => r.score)) >= med(skl.map((r) => r.score)), 'expert beats skilled');
   ok(med(cas.map((r) => r.score)) >= ns, 'casual beats novice');
 }
+
+// ---- 0.5 collection: shells, maps, trails, sound packs, sets ------------------------------------------
+{
+  const { SHELL_STYLES, unlockProgress } = await import('../js/shells.js');
+  const { MAPS } = await import('../js/maps.js');
+  const { TRAILS } = await import('../js/trails.js');
+  const { SOUND_PACKS } = await import('../js/soundpacks.js');
+  const { SETS } = await import('../js/sets.js');
+  const want = { starter: 1, common: 2, uncommon: 2, rare: 2, epic: 2, legendary: 2 };
+  for (const [nm, list] of [['shells', SHELL_STYLES], ['maps', MAPS], ['trails', TRAILS], ['sound packs', SOUND_PACKS]]) {
+    const c = {}; for (const x of list) c[x.rarity] = (c[x.rarity] || 0) + 1;
+    ok(Object.entries(want).every(([k, v]) => c[k] === v) && list.length === 11, `${nm}: starter + 2/2/2/2/2 (${JSON.stringify(c)})`);
+    ok(list.every((x) => x.name && x.source), `${nm}: every item has a name and an unlock source`);
+    ok(list.filter((x) => x.source.type === 'free').length === 1, `${nm}: exactly one free starter`);
+  }
+  ok(SETS.length === 10, 'ten themed sets');
+  const rar = (list, id) => list.find((x) => x.id === id).rarity;
+  for (const se of SETS) {
+    const rs = [rar(MAPS, se.map), rar(SHELL_STYLES, se.shell), rar(TRAILS, se.trail), rar(SOUND_PACKS, se.sound)];
+    ok(rs.every((r) => r === se.rarity), `set ${se.name}: all 4 pieces are ${se.rarity} (${rs.join(',')})`);
+  }
+  for (const k of ['map', 'shell', 'trail', 'sound']) ok(new Set(SETS.map((s) => s[k])).size === 10, `each ${k} belongs to exactly one set`);
+  // save from 0.4 (v4, no cosmetics): best kept, cosmetics default
+  const st = mem();
+  st.setItem('scorestorm.v1', JSON.stringify({ v: 4, best: 88, runs: 30, stats: { bits: 20, perfects: 12 } }));
+  const s = new Store(st);
+  ok(s.best === 88 && s.runs === 30, '0.5: a 0.4 save keeps its best and runs');
+  ok(s.shellStyle.id === 'classic' && s.mapTheme.id === 'neon' && s.trailStyle.id === 'classic' && s.soundPack.id === 'classic', '0.5: cosmetics default to the starters');
+  ok(!s.equipKind('trail', 'royal') && !s.equipKind('sound', 'abyss'), 'locked items cannot be equipped');
+  ok(s.equipKind('trail', 'bubbles'), 'an unlocked trail (18 bits earned) can be equipped');
+  const s2 = new Store(st);
+  ok(s2.trailStyle.id === 'bubbles', 'equipped trail persists after reload');
+  const un = s.unseenShells();
+  ok(un.some((u) => u.kind === 'trail' && u.item.id === 'bubbles'), 'existing stats give credit: unlocked trail is announced');
+  s.markShellsSeen(un);
+  ok(s.unseenShells().length === 0, 'seen unlocks are not announced again');
+  const sea = SETS.find((x) => x.id === 'sea');
+  ok(s.setProgress(sea) === 1 && !s.activeSet(), 'set progress counts equipped pieces');
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

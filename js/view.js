@@ -10,7 +10,17 @@ export class View {
     this.bg = null; this.tier = 1;
     this.resize();
   }
-  get pal() { return PALETTES[this.store.settings.palette] || PALETTES.neon; }
+  /** The colour palette: accessibility palettes win; otherwise the equipped map themes the neon look. */
+  get pal() {
+    const base = PALETTES[this.store.settings.palette] || PALETTES.neon;
+    if (this.store.settings.palette !== 'neon' || !this.store.mapTheme) return base;
+    const m = this.store.mapTheme;
+    if (this._palFor !== m || this._palBase !== base) {
+      this._palFor = m; this._palBase = base;
+      this._pal = { ...base, bg: m.bg[1], bg2: m.bg[0], bg3: m.bg[2], grid: m.grid, threat: m.spike, spikeHi: m.spikeHi, wall: m.wall, wallEdge: m.wallEdge, map: m };
+    }
+    return this._pal;
+  }
 
   resize() {
     const r = this.stage.getBoundingClientRect();
@@ -37,7 +47,7 @@ export class View {
     const g = c.getContext('2d');
     g.scale(dpr, dpr);
     const base = g.createLinearGradient(0, 0, 0, h);
-    base.addColorStop(0, pal.bg2); base.addColorStop(0.55, pal.bg); base.addColorStop(1, pal.bg);
+    base.addColorStop(0, pal.bg2); base.addColorStop(0.55, pal.bg); base.addColorStop(1, pal.bg3 || pal.bg);
     g.fillStyle = base; g.fillRect(0, 0, w, h);
     if (this.store.settings.palette === 'neon') {
       const glow = (x, y, r, col) => {
@@ -45,9 +55,18 @@ export class View {
         gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = gr; g.fillRect(0, 0, w, h);
       };
-      const [tr, tg, tb] = TIERS[(this.tier - 1) % TIERS.length].tint;
+      const m = pal.map;
+      const [tr, tg, tb] = m && m.id !== 'neon' ? m.glowA.split(',') : TIERS[(this.tier - 1) % TIERS.length].tint;
       glow(w * 0.1, h * 0.04, w * 1.05, `rgba(${tr},${tg},${tb},0.17)`);
-      glow(w * 0.95, h * 0.98, w * 1.1, 'rgba(25,230,255,0.10)');
+      glow(w * 0.95, h * 0.98, w * 1.1, m ? `rgba(${m.glowB},0.10)` : 'rgba(25,230,255,0.10)');
+      if (m && m.horizon) {   // synthwave: a setting sun and a perspective grid low in the shaft
+        const sy = h * 0.62, sr = w * 0.34;
+        const sun = g.createLinearGradient(0, sy - sr, 0, sy + sr);
+        sun.addColorStop(0, '#FFE14D'); sun.addColorStop(0.55, '#FF5CD6'); sun.addColorStop(1, '#8A2BE2');
+        g.save(); g.beginPath(); g.arc(w / 2, sy, sr, 0, Math.PI * 2); g.clip(); g.fillStyle = sun; g.fillRect(0, sy - sr, w, sr * 2);
+        g.fillStyle = pal.bg; for (let i = 0; i < 6; i++) g.fillRect(0, sy + 6 + i * 14, w, 3 + i);
+        g.restore();
+      }
       glow(w * 0.5, h * 0.5, w * 0.9, 'rgba(70,60,200,0.08)');
     }
     const v = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);

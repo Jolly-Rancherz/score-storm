@@ -1,5 +1,5 @@
-// Score Storm — shared constants and colour palettes.
-export const VERSION = '0.4.0';
+// Shellfall — shared constants and colour palettes.
+export const VERSION = '0.5.0';
 export const WORLD_W = 360; // the playfield is always 360 world units wide; height follows the screen
 
 export const PALETTES = {

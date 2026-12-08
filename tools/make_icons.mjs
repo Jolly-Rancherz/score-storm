@@ -7,45 +7,42 @@ const { webkit } = require('playwright');
 
 const NAVY = '#070B1F', PINK = '#FF2E93', CYAN = '#19E6FF', YEL = '#FFD23F';
 
-/** One giant 7-segment "7" falling and cracking toward a tiny cyan ship. `scale` shrinks the art for the maskable safe zone. */
+const GOLD = '#FFD23F', LAV = '#B98CFF';
+
+/** A glowing cyan ball wrapped in gold and lavender see-through shells, zigzag-falling between two spiked neon walls. */
 export function iconSVG({ scale = 1, rounded = false, bare = false } = {}) {
-  const seg = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+  const spikes = (x, dir) => {
+    let out = `<line x1="${x}" y1="0" x2="${x}" y2="512" stroke="${PINK}" stroke-width="8"/>`;
+    for (let y = -8; y < 512; y += 46) out += `<path d="M${x} ${y} L${x + dir * 34} ${y + 23} L${x} ${y + 46} Z" fill="${PINK}" stroke="#ff9fd0" stroke-width="2" stroke-linejoin="round"/>`;
+    return `<g filter="url(#glowS)">${out}</g>`;
+  };
+  const bit = (x, y, r) => `<path d="M${x} ${y - r} L${x + r * 0.72} ${y} L${x} ${y + r} L${x - r * 0.72} ${y} Z" fill="url(#bit)" stroke="#fff8c8" stroke-width="2.5" stroke-linejoin="round"/>`;
   const art = `
   <g transform="translate(256 256) scale(${scale}) translate(-256 -256)">
-    <!-- motion streaks -->
-    <g stroke="url(#streak)" stroke-width="7" stroke-linecap="round" opacity=".9">
-      <line x1="196" y1="10" x2="196" y2="92"/><line x1="258" y1="-12" x2="258" y2="64"/><line x1="326" y1="14" x2="326" y2="86"/>
+    <!-- zigzag path of the fall -->
+    <polyline points="150,40 414,168 306,222" fill="none" stroke="${CYAN}" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" opacity=".38" filter="url(#glowS)"/>
+    <polyline points="150,40 414,168 306,222" fill="none" stroke="#dffbff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+    <!-- bounce sparks on the right wall -->
+    <g stroke="${YEL}" stroke-width="7" stroke-linecap="round" filter="url(#glowS)">
+      <line x1="372" y1="150" x2="344" y2="116"/><line x1="360" y1="184" x2="316" y2="190"/><line x1="384" y1="208" x2="352" y2="234"/>
     </g>
-    <!-- the falling digit, tilted -->
-    <g transform="rotate(14 256 190)">
-      <g stroke="${PINK}" stroke-width="64" stroke-linecap="round" fill="none" filter="url(#glow)" opacity=".85">
-        ${seg(158, 98, 354, 98)}${seg(354, 98, 336, 206)}${seg(336, 206, 318, 306)}
-      </g>
-      <g stroke="${PINK}" stroke-width="56" stroke-linecap="round" fill="none">
-        ${seg(158, 98, 354, 98)}${seg(354, 98, 336, 206)}${seg(336, 206, 318, 306)}
-      </g>
-      <g stroke="#fff" stroke-width="18" stroke-linecap="round" fill="none" opacity=".92">
-        ${seg(158, 98, 354, 98)}${seg(354, 98, 336, 206)}${seg(336, 206, 318, 306)}
-      </g>
-      <!-- crack -->
-      <path d="M336 168 L316 190 L340 204 L312 232 L334 246 L316 272" fill="none" stroke="${NAVY}" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-      <path d="M336 168 L316 190 L340 204 L312 232 L334 246 L316 272" fill="none" stroke="${YEL}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-      <!-- flying chips -->
-      <g fill="${PINK}"><rect x="372" y="236" width="20" height="12" rx="3" transform="rotate(28 382 242)"/><rect x="292" y="318" width="16" height="10" rx="3" transform="rotate(-24 300 323)"/><rect x="360" y="296" width="12" height="9" rx="3" transform="rotate(50 366 300)"/></g>
-    </g>
-    <!-- tiny ship -->
-    <g transform="translate(262 428)" filter="url(#glowS)">
-      <path d="M0 -34 L28 24 L11 16 L0 28 L-11 16 L-28 24 Z" fill="${CYAN}"/>
-      <path d="M0 -34 L28 24 L11 16 L0 28 L-11 16 L-28 24 Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/>
-      <path d="M0 -12 L8 10 L-8 10 Z" fill="${NAVY}"/>
-    </g>
-    <!-- sparks -->
-    <g fill="${YEL}" filter="url(#glowS)">
-      <path d="M170 398 l7 -20 7 20 20 7 -20 7 -7 20 -7 -20 -20 -7z" />
-      <path d="M368 388 l5 -14 5 14 14 5 -14 5 -5 14 -5 -14 -14 -5z" />
-      <path d="M214 462 l4 -11 4 11 11 4 -11 4 -4 11 -4 -11 -11 -4z" />
+    <!-- glow bits -->
+    <g filter="url(#glowS)">${bit(384, 318, 20)}${bit(342, 452, 15)}</g>
+    <!-- the shelled ball -->
+    <g transform="translate(200 330)">
+      <circle r="128" fill="url(#shellOuter)" stroke="${LAV}" stroke-width="9" filter="url(#glowS)"/>
+      <circle r="128" fill="none" stroke="#e6d9ff" stroke-width="3" opacity=".8"/>
+      <path d="M-92 -40 A104 104 0 0 1 -30 -100" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+      <circle r="92" fill="url(#shellInner)" stroke="${GOLD}" stroke-width="9" filter="url(#glowS)"/>
+      <circle r="92" fill="none" stroke="#fff4b8" stroke-width="3" opacity=".8"/>
+      <path d="M-62 -28 A70 70 0 0 1 -22 -66" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".85"/>
+      <circle r="56" fill="url(#core)" stroke="#dffbff" stroke-width="3" filter="url(#glowS)"/>
+      <ellipse cx="-18" cy="-22" rx="15" ry="10" fill="#fff" opacity=".9" transform="rotate(-30 -18 -22)"/>
     </g>
   </g>`;
+  const walls = `
+    ${spikes(40, 1)}
+    ${spikes(472, -1)}`;
   const bg = bare ? '' : `
     <rect width="512" height="512" ${rounded ? 'rx="112"' : ''} fill="url(#bg)"/>
     <rect width="512" height="512" ${rounded ? 'rx="112"' : ''} fill="url(#grid)" opacity=".5"/>
@@ -56,12 +53,15 @@ export function iconSVG({ scale = 1, rounded = false, bare = false } = {}) {
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#101646"/><stop offset=".6" stop-color="${NAVY}"/><stop offset="1" stop-color="#04061A"/></linearGradient>
     <radialGradient id="pinkGlow"><stop offset="0" stop-color="${PINK}" stop-opacity=".38"/><stop offset="1" stop-color="${PINK}" stop-opacity="0"/></radialGradient>
     <radialGradient id="cyanGlow"><stop offset="0" stop-color="${CYAN}" stop-opacity=".32"/><stop offset="1" stop-color="${CYAN}" stop-opacity="0"/></radialGradient>
-    <linearGradient id="streak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${PINK}" stop-opacity="0"/><stop offset="1" stop-color="${PINK}" stop-opacity=".9"/></linearGradient>
+    <radialGradient id="core" cx=".36" cy=".34" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#8cf2ff"/><stop offset="1" stop-color="${CYAN}"/></radialGradient>
+    <radialGradient id="shellInner" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="${GOLD}" stop-opacity=".08"/><stop offset=".7" stop-color="${GOLD}" stop-opacity=".18"/><stop offset="1" stop-color="${GOLD}" stop-opacity=".5"/></radialGradient>
+    <radialGradient id="shellOuter" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="${LAV}" stop-opacity=".08"/><stop offset=".7" stop-color="${LAV}" stop-opacity=".16"/><stop offset="1" stop-color="${LAV}" stop-opacity=".5"/></radialGradient>
+    <linearGradient id="bit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="${YEL}"/><stop offset="1" stop-color="#b88a00"/></linearGradient>
     <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse"><path d="M64 0H0V64" fill="none" stroke="#5a82ff" stroke-width="1.5" opacity=".35"/></pattern>
     <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
     <filter id="glowS" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   </defs>
-  ${bg}${art}
+  ${bg}${walls}${art}
 </svg>`;
 }
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Score Storm</title>
+<title>Shellfall</title>
 <meta name="description" content="Tap to hop between spiked walls. Glow bits grow see-through shells that save you from a spike. Bounce close for PERFECTs, climb the levels.">
 <meta name="theme-color" content="#070B1F">
 <meta name="color-scheme" content="dark">
@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Score Storm">
+<meta name="apple-mobile-web-app-title" content="Shellfall">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -36,15 +36,18 @@
 
 
 
+
+
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div id="stage">
-  <canvas id="cv" aria-label="Score Storm game"></canvas>
+  <canvas id="cv" aria-label="Shellfall game"></canvas>
   <div class="scan" aria-hidden="true"></div>
 
   <section id="home" class="screen" hidden>
     <button id="btnGear" class="icon-btn corner" aria-label="Settings"></button>
+    <button id="btnMusic" class="icon-btn corner music-btn" aria-label="Music" aria-pressed="true"></button>
     <div class="home-mid">
       <div class="scoreboard" id="scoreboard">
         <div class="sb-cell"><span>LAST</span><b id="hLast">–</b></div>
@@ -53,6 +56,7 @@
       <p id="welcome" class="welcome"></p>
     </div>
     <div class="home-bottom">
+      <button id="btnShells" class="shell-btn" aria-label="Collection: shells and maps"><canvas id="shellBtnCv" width="96" height="96"></canvas><span class="tx"><b>COLLECTION</b><span id="shellsV">1 of 10</span></span><i class="newdot" id="shellsDot" hidden></i></button>
       <button id="btnPlay" class="play" aria-label="Play"><span class="play-label" id="playLabel"></span></button>
       <div class="row">
         <button id="btnDaily" class="pill" aria-label="Daily run"><span class="k">DAILY</span><span class="v" id="dailyV">play today’s seed</span></button>
@@ -83,6 +87,7 @@
   </section>
 
   <section id="pause" class="screen modal" hidden>
+    <button id="btnMusicPause" class="icon-btn corner music-btn pause-music" aria-label="Music" aria-pressed="true"></button>
     <div class="card" role="dialog" aria-label="Paused">
       <h2>Paused</h2>
       <button id="btnResume" class="btn primary">Resume</button>
@@ -97,15 +102,21 @@
     <div class="sheet-body" id="settingsBody"></div>
   </section>
 
+  <section id="shells" class="sheet" hidden role="dialog" aria-label="Collection">
+    <header><h2>Collection</h2><button id="btnShellsDone" class="btn small primary">Done</button></header>
+    <div class="sheet-body" id="shellsBody"></div>
+  </section>
+  <div id="unlockPop" class="unlock-pop" hidden role="status" aria-live="polite"></div>
+
   <section id="stats" class="sheet" hidden role="dialog" aria-label="Stats and badges">
     <header><h2>Stats &amp; badges</h2><button id="btnStatsDone" class="btn small primary">Done</button></header>
     <div class="sheet-body" id="statsBody"></div>
   </section>
 
-  <div id="rotate" aria-live="polite"><div>Turn your phone upright<br><small>Score Storm is played in portrait</small></div></div>
+  <div id="rotate" aria-live="polite"><div>Turn your phone upright<br><small>Shellfall is played in portrait</small></div></div>
   <div id="probe" aria-hidden="true"></div>
 </div>
-<noscript><p style="color:#fff;padding:2em;font-family:sans-serif">Score Storm needs JavaScript to run.</p></noscript>
+<noscript><p style="color:#fff;padding:2em;font-family:sans-serif">Shellfall needs JavaScript to run.</p></noscript>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -15,7 +15,7 @@ await page.waitForTimeout(1500);
 await ctx.setOffline(true);
 await page.reload({ waitUntil: 'load' }).catch((e) => errs.push('offline reload ' + e.message));
 await page.waitForTimeout(500);
-await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(100);
+await page.evaluate(() => __ss.menu.skip()); await page.waitForFunction(() => __ss.menu.mode === 'home', null, { timeout: 15000 }); await page.waitForTimeout(100);
 await page.click('#btnPlay', { force: true }); await page.waitForTimeout(400);
 console.log('offline play state', await page.evaluate(() => __ss.play.game.state));
 await page.screenshot({ path: 'tests/out/live-offline-play.png' });

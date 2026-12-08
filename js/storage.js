@@ -1,6 +1,11 @@
 // Saved data: best score, run count and settings, all in localStorage (never leaves the phone).
 // Every access is wrapped so private mode or a full disk can't break the game.
 import { newlyUnlocked } from './achievements.js';
+import { SHELL_STYLES, styleById, isUnlocked, unlockProgress } from './shells.js';
+import { MAPS, mapById } from './maps.js';
+import { TRAILS, trailById } from './trails.js';
+import { SOUND_PACKS, packById } from './soundpacks.js';
+import { SETS } from './sets.js';
 export const KEY = 'scorestorm.v1';
 
 /** Local calendar date, e.g. 2026-12-07. The daily run is the same seed for everyone on the same date. */
@@ -15,7 +20,7 @@ export function seedFromKey(key) {
 }
 // sparks / hot / near / bestChain are v0.1 numbers, kept so lifetime totals are never lost
 // grazes / waves are 0.2–0.3 numbers (0.4 counts close bounces as grazes and wall bounces as waves)
-const blankStats = () => ({ sparks: 0, hot: 0, near: 0, bestChain: 0, grazes: 0, perfects: 0, bestMult: 0, bestTier: 0, waves: 0, time: 0, bestTime: 0, totalScore: 0, bits: 0, shells: 0, cracks: 0, bestShells: 0 });
+const blankStats = () => ({ sparks: 0, hot: 0, near: 0, bestChain: 0, grazes: 0, perfects: 0, bestMult: 0, bestTier: 0, waves: 0, time: 0, bestTime: 0, totalScore: 0, bits: 0, shells: 0, cracks: 0, bestShells: 0, bestFullLevel: 0, bestPerfectRun: 0 });
 
 export const DEFAULT_SETTINGS = {
   tapAction: 'hop',      // 0.4: what a tap does: 'hop' | 'turn' (turn around in mid-air)
@@ -60,11 +65,34 @@ function sanitize(raw) {
   return out;
 }
 
+/** Cosmetic shells (0.5). Saves from before 0.5 have no `cosmetics`: they get the classic shell, and the unlocks
+ *  their lifetime stats already meet count straight away (announced once on the home screen). Nothing else changes. */
+function readCosmetics(c) {
+  const out = { equipped: 'classic', seen: {}, map: 'neon', mapSeen: {}, trail: 'classic', trailSeen: {}, sound: 'classic', soundSeen: {} };
+  if (c && typeof c === 'object') {
+    if (typeof c.equipped === 'string' && SHELL_STYLES.some((s) => s.id === c.equipped)) out.equipped = c.equipped;
+    if (c.seen && typeof c.seen === 'object') out.seen = Object.fromEntries(Object.entries(c.seen).filter(([, v]) => Number.isFinite(v)));
+  }
+  if (c && typeof c === 'object') {
+    if (typeof c.map === 'string' && MAPS.some((m) => m.id === c.map)) out.map = c.map;
+    if (c.mapSeen && typeof c.mapSeen === 'object') out.mapSeen = Object.fromEntries(Object.entries(c.mapSeen).filter(([, v]) => Number.isFinite(v)));
+  }
+  if (c && typeof c === 'object') {
+    if (typeof c.trail === 'string' && TRAILS.some((t) => t.id === c.trail)) out.trail = c.trail;
+    if (c.trailSeen && typeof c.trailSeen === 'object') out.trailSeen = Object.fromEntries(Object.entries(c.trailSeen).filter(([, v]) => Number.isFinite(v)));
+    if (typeof c.sound === 'string' && SOUND_PACKS.some((t) => t.id === c.sound)) out.sound = c.sound;
+    if (c.soundSeen && typeof c.soundSeen === 'object') out.soundSeen = Object.fromEntries(Object.entries(c.soundSeen).filter(([, v]) => Number.isFinite(v)));
+    if (c.setsDone && typeof c.setsDone === 'object') out.setsDone = Object.fromEntries(Object.entries(c.setsDone).filter(([, v]) => Number.isFinite(v)));
+  }
+  out.seen.classic = out.seen.classic || 1; out.mapSeen.neon = out.mapSeen.neon || 1; out.trailSeen.classic = out.trailSeen.classic || 1; out.soundSeen.classic = out.soundSeen.classic || 1;
+  return out;
+}
+
 export class Store {
   constructor(storage) {
     this.storage = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
     this.listeners = new Set();
-    this.data = { v: 4, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
+    this.data = { v: 4, cosmetics: { equipped: 'classic', seen: {}, map: 'neon', mapSeen: {}, trail: 'classic', trailSeen: {}, sound: 'classic', soundSeen: {} }, best: 0, runs: 0, settings: { ...DEFAULT_SETTINGS }, stats: blankStats(), badges: {}, daily: { key: '', best: 0 }, dailyRuns: 0, lastPlayed: 0, recent: [], legacyBest: 0 };
     this.fresh = true;
     this.load();
   }
@@ -83,6 +111,7 @@ export class Store {
           daily: d.daily && typeof d.daily.key === 'string' && Number.isFinite(d.daily.best) ? { key: d.daily.key, best: Math.max(0, Math.floor(d.daily.best)) } : { key: '', best: 0 },
           dailyRuns: Number.isFinite(d.dailyRuns) && d.dailyRuns > 0 ? Math.floor(d.dailyRuns) : 0,
           lastPlayed: Number.isFinite(d.lastPlayed) ? d.lastPlayed : 0,
+          cosmetics: readCosmetics(d.cosmetics),
           recent: Array.isArray(d.recent) ? d.recent.filter((r) => r && Number.isFinite(r.s) && r.s >= 0).slice(0, 10).map((r) => ({ s: Math.floor(r.s), d: !!r.d, t: Number.isFinite(r.t) ? r.t : 0 })) : [],
         };
         this.fresh = false;
@@ -105,6 +134,47 @@ export class Store {
     this.data.v = 4;
     this.save();
   }
+  get cosmetics() { return this.data.cosmetics || (this.data.cosmetics = { equipped: 'classic', seen: { classic: 1 } }); }
+  /** The equipped shell style, falling back to classic if it is somehow locked. */
+  get shellStyle() { const s = styleById(this.cosmetics.equipped); return isUnlocked(s, this.data) ? s : SHELL_STYLES[0]; }
+  equipShell(id) {
+    const s = styleById(id);
+    if (s.id !== id || !isUnlocked(s, this.data)) return false;
+    this.cosmetics.equipped = id; this.save(); this.emit('shell');
+    return true;
+  }
+  get mapTheme() { const m = mapById(this.cosmetics.map); return unlockProgress(m, this.data).done ? m : MAPS[0]; }
+  equipMap(id) {
+    const m = mapById(id);
+    if (m.id !== id || !unlockProgress(m, this.data).done) return false;
+    this.cosmetics.map = id; this.save(); this.emit('map');
+    return true;
+  }
+  /** Unlocked collection items (shells and maps) the player hasn't been shown yet. */
+  get trailStyle() { const t = trailById(this.cosmetics.trail); return unlockProgress(t, this.data).done ? t : TRAILS[0]; }
+  get soundPack() { const p = packById(this.cosmetics.sound); return unlockProgress(p, this.data).done ? p : SOUND_PACKS[0]; }
+  equipKind(kind, id) {
+    if (kind === 'shell') return this.equipShell(id);
+    if (kind === 'map') return this.equipMap(id);
+    const list = kind === 'trail' ? TRAILS : SOUND_PACKS, it = list.find((x) => x.id === id);
+    if (!it || !unlockProgress(it, this.data).done) return false;
+    this.cosmetics[kind] = id; this.save(); this.emit(kind);
+    return true;
+  }
+  equippedId(kind) { return { shell: this.shellStyle.id, map: this.mapTheme.id, trail: this.trailStyle.id, sound: this.soundPack.id }[kind]; }
+  /** The set whose four pieces are all equipped, or null. */
+  activeSet() { return SETS.find((st) => ['map', 'shell', 'trail', 'sound'].every((k) => this.equippedId(k) === st[k])) || null; }
+  setProgress(st) { return ['map', 'shell', 'trail', 'sound'].filter((k) => this.equippedId(k) === st[k]).length; }
+  unseenShells() {
+    const c = this.cosmetics, d = this.data;
+    return [
+      ...SHELL_STYLES.filter((s) => s.source.type !== 'free' && unlockProgress(s, d).done && !c.seen[s.id]).map((s) => ({ kind: 'shell', item: s })),
+      ...MAPS.filter((m) => m.source.type !== 'free' && unlockProgress(m, d).done && !c.mapSeen[m.id]).map((m) => ({ kind: 'map', item: m })),
+      ...TRAILS.filter((m) => m.source.type !== 'free' && unlockProgress(m, d).done && !(c.trailSeen || {})[m.id]).map((m) => ({ kind: 'trail', item: m })),
+      ...SOUND_PACKS.filter((m) => m.source.type !== 'free' && unlockProgress(m, d).done && !(c.soundSeen || {})[m.id]).map((m) => ({ kind: 'sound', item: m })),
+    ];
+  }
+  markShellsSeen(list, now = Date.now()) { for (const u of list) { const id = typeof u === 'string' ? u : u.item.id; const kind = typeof u === 'string' ? 'shell' : u.kind; const bag = kind === 'map' ? 'mapSeen' : kind === 'trail' ? 'trailSeen' : kind === 'sound' ? 'soundSeen' : 'seen'; (this.cosmetics[bag] || (this.cosmetics[bag] = {}))[id] = now; } this.save(); }
   save() {
     try { this.storage && this.storage.setItem(KEY, JSON.stringify(this.data)); } catch (e) { /* ignore */ }
   }
@@ -150,6 +220,8 @@ export class Store {
     st.bestTime = Math.max(st.bestTime, run.time);
     st.bits += run.bits ?? 0; st.shells += run.shells ?? 0; st.cracks += run.cracks ?? 0;
     st.bestShells = Math.max(st.bestShells, run.maxShells ?? 0);
+    st.bestFullLevel = Math.max(st.bestFullLevel, run.fullLevels ?? 0);
+    st.bestPerfectRun = Math.max(st.bestPerfectRun, run.perfects ?? 0);
     d.lastPlayed = now;
     d.recent.unshift({ s: run.score, d: !!run.daily, t: now });
     d.recent.length = Math.min(d.recent.length, 10);

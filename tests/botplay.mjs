@@ -10,7 +10,7 @@ async function one(w, h, skill, seed) {
   const page = await ctx.newPage(); const errs = [];
   page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   await page.goto('http://localhost:8128/', { waitUntil: 'load' });
-  await page.evaluate(() => __ss.menu.skip()); await page.waitForTimeout(150);
+  await page.evaluate(() => __ss.menu.skip()); await page.waitForFunction(() => __ss.menu.mode === 'home', null, { timeout: 15000 }); await page.waitForTimeout(100);
   await page.click('#btnPlay', { force: true });
   await page.evaluate(async ([skill, seed]) => {
     const { Bot } = await import('/tools/bot.mjs'); __ss.play.auto = new Bot(skill, seed);

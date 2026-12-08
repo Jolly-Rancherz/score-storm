@@ -4,10 +4,13 @@ import { TIERS } from './config.js';
 import { FX } from './fx.js';
 import { drawGlyph, blit, sprite } from './segments.js';
 import { dateKey, seedFromKey } from './storage.js';
+import { drawShellLayer } from './shells.js';
+import { Ambient } from './ambient.js';
+import { drawTrail } from './trails.js';
 
 const HUD = { cw: 26, ch: 44, gap: 7 };
 const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif';
-const SHELL_COLS = ['#FFD23F', '#5CFFB0', '#B98CFF'];   // gold, mint, lavender: never the pink of danger
+
 const TOOTH = 13;   // spike tooth height along the wall
 
 export class PlayScene {
@@ -15,6 +18,7 @@ export class PlayScene {
     this.app = app;
     this.fx = new FX();      // world space: sparks, shards, rings, shake and flash
     this.fxs = new FX();     // screen space: floating words and confetti
+    this.ambient = new Ambient();
     this.game = null;
     this.paused = false;
     this.pointers = new Map();
@@ -44,7 +48,7 @@ export class PlayScene {
     this.trail = []; this.squash = 0; this.grow = 0; this.crackFx = null;
     view.setTier(1);
     this.pointers.clear(); this.primary = null; this.deadPointers.clear();
-    this.hintOn = true;
+    this.hintOn = true; this.tutHop = false; this.tutBit = false; this.freeze = 0; this.deathMark = null;
     this.app.sound.setIntensity(1);
   }
   /** The ball sits a little above the middle so you can see the walls coming up. */
@@ -55,7 +59,7 @@ export class PlayScene {
     const v = this.app.view;
     this.game.setLayout(v.H, this.shipRow(), this.counterRow());
   }
-  restart() { this.start({ daily: this.dailyMode }); this.app.ui.hideResult(); this.app.ui.showHud(); }
+  restart() { this.app.ui.hidePop(); this.app.sound.startMusic(); this.app.sound.setMusicScene('play'); this.start({ daily: this.dailyMode }); this.app.ui.hideResult(); this.app.ui.showHud(); }
 
   // ---- input: one tap is the whole control -------------------------------------------------------
   onPointerDown(e) {
@@ -91,7 +95,7 @@ export class PlayScene {
     if (!g || this.paused) return;
     const dt = Math.min(dtReal, 0.1);
     if (this.auto && g.state === 'play' && this.auto.next(g, dt)) g.tap();   // tests and previews plug a bot in here
-    g.update(dt);
+    if (this.freeze > 0) this.freeze -= dt; else g.update(dt);   // hit-stop: a crack freezes the world for a beat
     this.handle(g.drain());
     const dead = g.state === 'dead';
     const k = dt * (dead && g.deadT < 0.08 ? 0.2 : 1) * (dead ? 1 : g.timeScale);
@@ -101,8 +105,10 @@ export class PlayScene {
     this.cflash = Math.max(0, this.cflash - dt * 3.5);
     this.multPulse = Math.max(0, this.multPulse - dt * 3);
     this.squash = Math.max(0, this.squash - dt * 7);
+    this.hopT = Math.max(0, (this.hopT || 0) - dt * 4.5);
     this.grow = Math.max(0, this.grow - dt * 3);
     this.phase += dt;
+    this.updateSetFx(dt);
     this.shown += (g.score - this.shown) * Math.min(1, dt * 18);
     if (!dead) {
       this.trail.push({ x: g.ball.x, y: g.ball.y });
@@ -121,11 +127,13 @@ export class PlayScene {
     for (const e of events) {
       switch (e.type) {
         case 'hop':
-          fx.dots(e.x, e.y + rOf(g.shells) * 0.8, pal.player, 5, 70, 0.35, 5, 60);
+          this.hopT = 1; this.tutHop = true;
+          fx.dots(e.x, e.y + rOf(g.shells) * 0.9, pal.player, 7, 90, 0.35, 5, 40);
           sound.hop(); break;
         case 'bounce': {
           this.squash = 1; this.squashSide = e.side;
-          if (!e.grade) { fx.dots(e.x, e.y, pal.player, 6, 120, 0.35, 5, 80); sound.bounce(g.ball.shells); }
+          if (!e.grade) { fx.dots(e.x + e.side * -6, e.y, pal.player, 7, 140, 0.35, 5, 80); sound.bounce(g.ball.shells); }
+          this.wallFlash = { side: e.side, y: e.y, t: 0 };
           break;
         }
         case 'graze': {
@@ -148,12 +156,13 @@ export class PlayScene {
           fx.dots(e.x, e.y, pal.spark, 18, 200, 0.6, 7, 40);
           fx.ring(e.x, e.y, pal.spark, 46, 0.4, 3);
           fxs.text(`+${e.pts}`, e.x, this.sy(e.y) - 22, pal.spark, 17, 0.8, -40);
+          this.tutBit = true;
           sound.bit(g.ball.shells); haptics.graze('close');
           this.bump = 0.7;
           break;
         }
         case 'shell': {
-          const c = SHELL_COLS[Math.max(0, e.shells - 1)];
+          const c = (this.app.store.shellStyle.cols)[Math.max(0, e.shells - 1)];
           if (e.full) fxs.text('SHELLS FULL +10', g.ball.x, this.sy(g.ball.y) - 60, pal.spark, 16, 0.9, -30);
           else {
             this.grow = 1;
@@ -164,14 +173,16 @@ export class PlayScene {
           break;
         }
         case 'crack': {
-          const c = SHELL_COLS[e.shells] || pal.player, x = g.ball.x, y = g.ball.y;
-          fx.shards(x, y, '#ffffff', 10, 300, 0.8); fx.shards(x, y, c, 14, 260, 0.9);
+          const style = this.app.store.shellStyle, c = style.cols[e.shells] || pal.player, x = g.ball.x, y = g.ball.y;
+          fx.shards(x, y, '#ffffff', 10, 300, 0.8);
+          style.shards.forEach((sc, i) => fx.shards(x, y, sc, i ? 6 : 10, 260, 0.9));
           fx.dots(x, y, c, 16, 220, 0.6, 7, 200);
           fx.ring(x, y, '#ffffff', 90, 0.45, 5);
           fx.shake(7); fx.flashScreen('#ff3b6b', 0.22, 0.3);
           fxs.text(e.shells ? `CRACK! ${e.shells} LEFT` : 'CRACK! LAST CHANCE', W / 2, this.sy(y) - 70, '#ff8aa8', 18, 1.0, -26);
-          this.jolt = 1;
-          sound.crack(); haptics.death();
+          this.jolt = 1; this.freeze = this.s.reduceMotion ? 0 : (e.shells === 0 ? 0.09 : 0.06);
+          fx.ring(x, y, '#ff3b6b', 150, 0.5, 3);
+          sound.crack(); sound.duckMusic(0.25, 0.6); haptics.death();
           break;
         }
         case 'score': this.hintOn = this.hintOn && g.time < 2.5; break;
@@ -191,7 +202,7 @@ export class PlayScene {
         case 'beat':
           this.bestBanner = { t: 0, max: 1.7 };
           fxs.confetti(W, pal.spark); fx.flashScreen(pal.spark, 0.2, 0.35);
-          sound.newBest(); haptics.best();
+          sound.newBest(); sound.duckMusic(0.35, 1.0); haptics.best();
           break;
         case 'death': {
           const x = e.x, y = e.y;
@@ -200,23 +211,31 @@ export class PlayScene {
           fx.dots(x, y, col(g.tier), 16, 240, 0.8, 8, 300);
           fx.ring(x, y, '#ffffff', 130, 0.6, 6);
           fx.shake(12); fx.flashScreen('#ffffff', 0.35, 0.3);
-          sound.death(); haptics.death();
+          this.deathMark = { x, y, t: 0 };   // pulses where it hit: deaths should read as your own mistake
+          sound.death(); sound.duckMusic(0.25, 0.6); haptics.death();
           this.finishRun(e.result);
           break;
         }
       }
     }
+    // cosmetic set bonus: only when all four pieces of a themed set are equipped
+    const set = this.app.store.activeSet();
+    if (set) for (const e of events) this.setBonusFx(set, e, g, pal);
+
   }
 
   finishRun(r) {
     const { store, ui, sound, haptics } = this.app;
     const key = this.lastKey;
-    const rec = store.recordRun({ score: r.score, time: r.time, grazes: r.grazes, perfects: r.perfects, streak: r.streak, tier: r.tier, waves: r.waves, bits: r.bits, shells: r.shellsEarned, cracks: r.cracks, maxShells: r.maxShells, daily: this.dailyMode, key, prevBest: r.prevBest, newBest: r.newBest });
+    const rec = store.recordRun({ score: r.score, time: r.time, grazes: r.grazes, perfects: r.perfects, streak: r.streak, tier: r.tier, waves: r.waves, bits: r.bits, shells: r.shellsEarned, cracks: r.cracks, maxShells: r.maxShells, fullLevels: r.fullLevels, daily: this.dailyMode, key, prevBest: r.prevBest, newBest: r.newBest });
     const m = resultMessage(r);
     this.deadPointers = new Set(this.pointers.keys());
     ui.showResult({ r, m, daily: this.dailyMode, badges: rec.badges, best: this.dailyMode ? store.dailyBest(key) : store.best });
+    sound.setMusicScene('result');
     if (rec.badges.length) setTimeout(() => sound.badge(), 900);
-    if (r.newBest && r.prevBest > 0) setTimeout(() => { sound.newBest(); haptics.best(); this.fxs.confetti(W, this.app.view.pal.spark); }, 160);
+    if (r.newBest && r.prevBest > 0) setTimeout(() => { sound.newBest(); sound.duckMusic(0.35, 1.0); haptics.best(); this.fxs.confetti(W, this.app.view.pal.spark); }, 160);
+    const un = store.unseenShells();
+    if (un.length) setTimeout(() => { if (this.game.state === 'dead') ui.showUnlockPop(un, 'result'); }, 1100);
   }
 
   // ---- drawing --------------------------------------------------------------------------------
@@ -225,7 +244,14 @@ export class PlayScene {
     if (!g) return;
     view.drawBackground(ctx, -g.camY * 0.35 * view.scale);
     const sc = view.scale, d = view.dpr;
+    if (pal.map) {
+      this.ambient.set(pal.map.ambient);
+      this.ambient.update(1 / 60, this.s.reduceMotion);
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      this.ambient.draw(ctx, view.cssW, view.cssH, g.camY * sc, pal.map, this.s.reduceMotion, Math.max(0, this.react || 0));
+    }
     ctx.setTransform(d * sc, 0, 0, d * sc, fx.sx * d, fx.sy * d);
+    this.drawSetFx(ctx, g);
     this.drawWalls(ctx, g, pal);
     ctx.save(); ctx.translate(0, -g.camY);
     this.drawSpikes(ctx, g, pal);
@@ -246,13 +272,16 @@ export class PlayScene {
   drawWalls(ctx, g, pal) {
     const H = g.H, col = this.tierColor(g, pal);
     ctx.save();
-    ctx.fillStyle = pal.solid ? '#000' : 'rgba(10,14,44,0.92)';
+    ctx.fillStyle = pal.solid ? '#000' : (pal.wall ? pal.wall : 'rgba(10,14,44,0.92)');
+    ctx.globalAlpha = pal.solid ? 1 : 0.94;
     ctx.fillRect(-20, -20, WL + 20, H + 40); ctx.fillRect(WR, -20, W - WR + 20, H + 40);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = pal.solid ? pal.text : 'rgba(120,150,255,0.10)';
     const step = 64, off = ((-g.camY % step) + step) % step;
     if (!pal.solid) for (let y = off - step; y < H + step; y += step) { ctx.fillRect(6, y, WL - 14, 2); ctx.fillRect(WR + 8, y, W - WR - 14, 2); }
-    ctx.strokeStyle = pal.solid ? pal.text : lighten(col, 0.25); ctx.lineWidth = 2;
-    if (!pal.solid) { ctx.shadowColor = col; ctx.shadowBlur = 10; }
+    const edge = pal.solid ? pal.text : (pal.wallEdge || lighten(col, 0.25));
+    ctx.strokeStyle = edge; ctx.lineWidth = 2;
+    if (!pal.solid) { ctx.shadowColor = edge; ctx.shadowBlur = 10; }
     ctx.globalAlpha = 0.75;
     ctx.beginPath(); ctx.moveTo(WL, -20); ctx.lineTo(WL, H + 20); ctx.moveTo(WR, -20); ctx.lineTo(WR, H + 20); ctx.stroke();
     ctx.restore();
@@ -266,7 +295,7 @@ export class PlayScene {
       const gr = c.createLinearGradient(0, 0, 0, TOOTH);
       if (pal.solid) { gr.addColorStop(0, col); gr.addColorStop(1, col); } else { gr.addColorStop(0, lighten(col, 0.55)); gr.addColorStop(0.5, col); gr.addColorStop(1, lighten(col, -0.45)); }
       path(); c.fillStyle = gr; c.fill();
-      c.lineWidth = 1; c.strokeStyle = pal.solid ? '#000' : lighten(col, 0.7); path(); c.stroke();
+      c.lineWidth = 1.2; c.strokeStyle = pal.solid ? '#000' : (pal.spikeHi || lighten(col, 0.7)); path(); c.stroke();
     });
   }
   drawSpikes(ctx, g, pal) {
@@ -347,44 +376,132 @@ export class PlayScene {
       c.beginPath(); c.arc(0, 0, R - 1, 0, 6.3); c.fillStyle = gr; c.fill();
     });
   }
-  shellSprite(k, pal) {
-    const v = this.app.view, R = rOf(k), c = pal.solid ? [pal.spark, '#FFFFFF', pal.warn][k - 1] : SHELL_COLS[k - 1];
-    return sprite(`shell|${k}|${c}|${pal.solid}`, R * 2, R * 2, v.dpr * v.scale, 12, (x) => {
-      x.translate(R, R);
-      const gr = x.createRadialGradient(-R * 0.3, -R * 0.35, R * 0.1, 0, 0, R);
-      gr.addColorStop(0, c + '14'); gr.addColorStop(0.7, c + '30'); gr.addColorStop(1, c + '80');
-      x.beginPath(); x.arc(0, 0, R - 1.5, 0, 6.3); x.fillStyle = gr; x.fill();
-      if (!pal.solid) { x.save(); x.shadowColor = c; x.shadowBlur = 12; x.lineWidth = 2.8; x.strokeStyle = c; x.stroke(); x.restore(); }
-      x.lineWidth = pal.solid ? 3 : 1.6; x.strokeStyle = pal.solid ? c : lighten(c, 0.4); x.beginPath(); x.arc(0, 0, R - 1.5, 0, 6.3); x.stroke();
-      x.lineCap = 'round'; x.strokeStyle = 'rgba(255,255,255,0.85)'; x.lineWidth = 2;
-      x.beginPath(); x.arc(0, 0, R - 4.5, Math.PI * 1.1, Math.PI * 1.45); x.stroke();
-      x.fillStyle = 'rgba(255,255,255,0.7)'; x.beginPath(); x.arc(R * 0.45, R * 0.42, 1.6, 0, 6.3); x.fill();
-    });
+  shellSprite(k, pal, style = this.app.store.shellStyle) {
+    const v = this.app.view, R = rOf(k), anim = style.pattern === 'stars' || style.pattern === 'shine' || style.pattern === 'prism' || style.pattern === 'bubbles';
+    return sprite(`shell|${style.id}|${k}|${pal.player}|${pal.solid}`, R * 2, R * 2, v.dpr * v.scale, 12, (x) => { x.translate(R, R); drawShellLayer(x, style, k, R, 0.6, pal, true); });
   }
-  drawBall(ctx, g, pal) {
-    const b = g.ball, r = g.r;
-    // zigzag comet trail
-    if (this.trail.length > 2 && !this.s.reduceMotion) {
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = pal.player;
-      for (let i = 1; i < this.trail.length; i++) {
-        const p0 = this.trail[i - 1], p1 = this.trail[i], f = i / this.trail.length;
-        ctx.globalAlpha = 0.35 * f; ctx.lineWidth = T.r0 * 1.6 * f;
-        ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+  /** Set-bonus visuals: a small themed flourish on bounces, PERFECTs, cracks or level-ups (cosmetic only). */
+  setBonusFx(set, e, g, pal) {
+    const fx = this.fx, b = g.ball, list = this.setFx || (this.setFx = []);
+    const add = (kind, x, y, col, n = 6, side = 0) => {
+      for (let i = 0; i < n && list.length < 40; i++) {
+        const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 90;
+        list.push({ kind, x, y, vx: (side ? side * -1 : 1) * Math.cos(a) * v, vy: Math.sin(a) * v - (kind === 'bubble' ? 40 : 0), t: 0, life: 0.6 + Math.random() * 0.4, col, r: 2 + Math.random() * 4, ph: Math.random() * 6.3 });
+      }
+    };
+    const perfect = e.type === 'graze' && e.grade === 'perfect';
+    switch (set.id) {
+      case 'sea': if (e.type === 'bounce') add('bubble', e.x, e.y, '#9FF5FF', 5, e.side); break;
+      case 'desert': if (e.type === 'bounce') add('spark', e.x, e.y, '#FFC46B', 6, e.side); break;
+      case 'frost': if (e.type === 'bounce') this.wallFlash = { side: e.side, y: e.y, t: 0, frost: true }; break;
+      case 'jungle': if (perfect) add('firefly', e.x, e.y, '#D6FF4D', 7, e.side); break;
+      case 'candy': if (perfect) add('bead', e.x, e.y, ['#FF5CC8', '#7DF0FF', '#FFE27A'][Math.floor(Math.random() * 3)], 8, e.side); break;
+      case 'lava': if (e.type === 'crack') { fx.ring(b.x, b.y, '#FF7A3D', 120, 0.6, 6); fx.ring(b.x, b.y, '#FFD23F', 80, 0.5, 3); } break;
+      case 'synth': if (e.type === 'tier') this.setPulse = { t: 0, col: '#FF5CD6' }; break;
+      case 'space': if (perfect) add('star', e.x, e.y, '#FFF0B0', 8, e.side); break;
+      case 'vault':
+        if (e.type === 'crack') add('gold', b.x, b.y, '#FFD76A', 14);
+        if (e.type === 'bounce') this.wallFlash = { side: e.side, y: e.y, t: 0, royal: true };
+        break;
+      case 'abyss': if (perfect || e.type === 'tier') this.setPulse = { t: 0, col: '#5CFFB0', aurora: true }; break;
+    }
+  }
+  updateSetFx(dt) {
+    if (this.deathMark) this.deathMark.t += dt;
+    if (this.wallFlash) { this.wallFlash.t += dt; if (this.wallFlash.t > 0.45) this.wallFlash = null; }
+    if (this.setPulse) { this.setPulse.t += dt; if (this.setPulse.t > 0.9) this.setPulse = null; }
+    const list = this.setFx; if (!list) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i]; p.t += dt; if (p.t > p.life) { list.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + (p.kind === 'bead' || p.kind === 'gold' ? 220 : 0) * dt;
+    }
+  }
+  drawSetFx(ctx, g) {
+    const sy = (y) => this.sy(y);
+    if (this.deathMark && this.deathMark.t < 1.6) {
+      const m = this.deathMark, f = (m.t * 1.6) % 1, pal = this.app.view.pal;
+      ctx.save(); ctx.strokeStyle = '#ffffff'; ctx.shadowColor = pal.threat; ctx.shadowBlur = pal.solid ? 0 : 12;
+      ctx.globalAlpha = 0.9 * (1 - f); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(m.x, sy(m.y), 16 + 26 * f, 0, 6.3); ctx.stroke();
+      ctx.restore();
+    }
+    if (this.wallFlash) {
+      const w = this.wallFlash, f = 1 - w.t / 0.45, x = w.side < 0 ? WL : WR, y = sy(w.y);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      if (w.frost) {
+        ctx.strokeStyle = '#DDF3FF'; ctx.globalAlpha = 0.7 * f; ctx.lineWidth = 2;
+        for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(x, y + k * 9); ctx.lineTo(x - w.side * (18 + 30 * (1 - f)) * (1 - Math.abs(k) * 0.25), y + k * 14); ctx.stroke(); }
+      } else {
+        const col = w.royal ? '#FFD76A' : null;
+        if (col) { ctx.fillStyle = col; ctx.globalAlpha = 0.35 * f; ctx.beginPath(); ctx.ellipse(x, y, 22 * (1 - f) + 6, 60, 0, 0, 6.3); ctx.fill(); }
       }
       ctx.restore();
     }
+    if (this.setPulse) {
+      const p = this.setPulse, f = p.t / 0.9;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      if (p.aurora) {
+        for (let k = 0; k < 3; k++) {
+          ctx.strokeStyle = ['#5CFFB0', '#7DF0FF', '#C77DFF'][k]; ctx.globalAlpha = 0.35 * (1 - f); ctx.lineWidth = 10 - k * 2;
+          ctx.beginPath();
+          for (let x = WL; x <= WR; x += 12) ctx.lineTo(x, this.app.view.cssH * (0.25 + f * 0.4) + Math.sin(x * 0.02 + k + p.t * 4) * 26 + k * 14);
+          ctx.stroke();
+        }
+      } else {
+        ctx.strokeStyle = p.col; ctx.globalAlpha = 0.4 * (1 - f); ctx.lineWidth = 2;
+        const yy = this.app.view.cssH * (1 - f);
+        ctx.beginPath(); ctx.moveTo(WL, yy); ctx.lineTo(WR, yy); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const list = this.setFx; if (!list || !list.length) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const p of list) {
+      const f = 1 - p.t / p.life, y = sy(p.y);
+      ctx.globalAlpha = 0.85 * f; ctx.fillStyle = p.col; ctx.strokeStyle = p.col;
+      if (p.kind === 'bubble') { ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(p.x, y, p.r * (1 + p.t), 0, 6.3); ctx.stroke(); }
+      else if (p.kind === 'star') {
+        ctx.save(); ctx.translate(p.x, y); ctx.rotate(p.ph + p.t * 5); ctx.beginPath();
+        for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, r = k % 2 ? p.r * 0.4 : p.r * 1.4; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+        ctx.closePath(); ctx.fill(); ctx.restore();
+      } else if (p.kind === 'firefly') { ctx.globalAlpha = 0.85 * f * (0.5 + 0.5 * Math.sin(p.ph + p.t * 14)); ctx.beginPath(); ctx.arc(p.x, y, p.r * 0.8, 0, 6.3); ctx.fill(); }
+      else if (p.kind === 'gold') { ctx.save(); ctx.translate(p.x, y); ctx.rotate(p.ph + p.t * 6); ctx.fillRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2); ctx.restore(); }
+      else { ctx.beginPath(); ctx.arc(p.x, y, p.r * 0.8, 0, 6.3); ctx.fill(); }
+    }
+    ctx.restore();
+  }
+  drawBall(ctx, g, pal) {
+    const b = g.ball, r = g.r;
+    // trail behind the ball: the classic comet, or the equipped trail
+    if (this.trail.length > 2 && !this.s.reduceMotion) {
+      const tr = this.app.store.trailStyle;
+      if (tr && tr.kind && tr.kind !== 'ribbon') drawTrail(ctx, tr, this.trail, this.phase, false);
+      else {
+        ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = pal.player;
+        for (let i = 1; i < this.trail.length; i++) {
+          const p0 = this.trail[i - 1], p1 = this.trail[i], f = i / this.trail.length;
+          ctx.globalAlpha = 0.35 * f; ctx.lineWidth = T.r0 * 1.6 * f;
+          ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
     const blink = g.inv > 0 && g.inv < T.inv && Math.floor(g.inv * 14) % 2 === 0;
     ctx.save(); ctx.translate(b.x, b.y);
-    const sq = this.squash * 0.18; ctx.scale(1 - sq, 1 + sq * 0.6);
+    const sq = this.squash * 0.18, st = (this.hopT || 0) * 0.2;   // wall squash (wide) and hop stretch (tall)
+    ctx.scale(1 - sq + st * 0.5, 1 + sq * 0.6 + st);
     if (blink) ctx.globalAlpha = 0.35;
     // see-through glass shells, outermost first
     const wob = this.grow > 0 ? 1 + 0.22 * this.grow * Math.sin(this.grow * 9) : 1;
     for (let k = b.shells; k >= 1; k--) {
       const rr = rOf(k), sc = k === b.shells ? wob : 1;
-      const spr = this.shellSprite(k, pal);
+      const style = this.app.store.shellStyle;
+      const live = !this.s.reduceMotion && !!(style.fx && style.fx.anim);
       ctx.save(); ctx.scale(sc, sc);
-      if (!this.s.reduceMotion) ctx.rotate(Math.sin(this.phase * 1.5 + k) * 0.35);
-      blit(ctx, spr, -rr, -rr, rr * 2, rr * 2);
+      if (live) drawShellLayer(ctx, style, k, rr, this.phase, pal, false);
+      else {
+        if (!this.s.reduceMotion) ctx.rotate(Math.sin(this.phase * 1.5 + k) * 0.35);
+        blit(ctx, this.shellSprite(k, pal, style), -rr, -rr, rr * 2, rr * 2);
+      }
       ctx.restore();
     }
     blit(ctx, this.coreSprite(pal), -T.r0, -T.r0, T.r0 * 2, T.r0 * 2);
@@ -457,18 +574,35 @@ export class PlayScene {
       ctx.fillText(`★ ${this.mile.n} ★`, W / 2, by + 34 + (1 - a) * 8);
       ctx.restore();
     }
-    // first-run hint
-    if (this.hintOn && g.time < 4 && this.app.store.runs < 4) {
-      ctx.save(); ctx.textAlign = 'center'; ctx.globalAlpha = 0.55 + 0.25 * Math.sin(this.phase * 3);
-      ctx.font = `800 14px ${FONT}`; ctx.fillStyle = pal.text;
-      const y = view.H * 0.72;
-      ctx.fillText(this.s.tapAction === 'turn' ? 'TAP TO TURN AROUND' : 'TAP TO HOP · PICK WHERE YOU BOUNCE', W / 2, y);
-      ctx.fillStyle = pal.spark; ctx.fillText('GRAB GLOW BITS FOR A SHELL', W / 2, y + 22);
-      ctx.restore();
+    // first-run coaching: two short prompts, only for the first few runs
+    if (this.app.store.runs < 3 && g.state === 'play' && !this.paused) {
+      const stage = !this.tutHop ? 1 : (!this.tutBit && g.time < 14 ? 2 : 0);
+      if (stage) {
+        ctx.save(); ctx.textAlign = 'center';
+        const y = view.H * 0.72, pulse = 0.5 + 0.5 * Math.sin(this.phase * 5);
+        if (stage === 1) {
+          ctx.strokeStyle = pal.player; ctx.globalAlpha = 0.35 + 0.4 * pulse; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(W / 2, y + 44, 20 + 8 * pulse, 0, 6.3); ctx.stroke();
+          ctx.globalAlpha = 0.95; ctx.font = `900 18px ${FONT}`; ctx.fillStyle = pal.text;
+          ctx.fillText(this.s.tapAction === 'turn' ? 'TAP TO TURN AROUND' : 'TAP ANYWHERE TO HOP', W / 2, y);
+        } else {
+          ctx.globalAlpha = 0.9; ctx.font = `900 16px ${FONT}`; ctx.fillStyle = pal.spark;
+          ctx.fillText('GRAB GLOW BITS FOR A SHELL', W / 2, y);
+          ctx.globalAlpha = 0.65; ctx.font = `800 12px ${FONT}`; ctx.fillStyle = pal.text;
+          ctx.fillText('A shell takes one hit for you', W / 2, y + 20);
+        }
+        ctx.restore();
+      }
     }
   }
   tierColor(g, pal) { return this.tierColorOf(g.tier, pal); }
-  tierColorOf(t, pal) { return pal.solid ? pal.threat : TIERS[(t - 1) % TIERS.length].gem; }
+  /** Spike colour: level colours on Neon Night; a map's own spike colour elsewhere; the palette's threat colour in
+   *  colour-blind / high-contrast mode. Always bright with a light rim so spikes read on every background. */
+  tierColorOf(t, pal) {
+    if (pal.solid) return pal.threat;
+    if (pal.map && pal.map.id !== 'neon') return pal.threat;
+    return TIERS[(t - 1) % TIERS.length].gem;
+  }
 
   drawOverlays(ctx, g, pal) {
     const { view } = this.app, fx = this.fx;

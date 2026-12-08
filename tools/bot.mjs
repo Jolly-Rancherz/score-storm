@@ -95,7 +95,7 @@ export function playRun(opts = {}) {
     g.update(dt);
     for (const e of g.drain()) if (e.type === 'shell' && shellAt === null) shellAt = g.time;
   }
-  return { score: g.score, time: g.time, died: g.state === 'dead', tier: g.tier, perfects: g.perfects, bits: g.bits, shellsEarned: g.shellsEarned, cracks: g.cracks, maxShells: g.maxShells, shellAt, streak: g.bestMult };
+  return { score: g.score, time: g.time, died: g.state === 'dead', tier: g.tier, perfects: g.perfects, bits: g.bits, shellsEarned: g.shellsEarned, cracks: g.cracks, maxShells: g.maxShells, shellAt, streak: g.bestMult, fullLevels: g.fullLevels };
 }
 
 if (typeof process !== 'undefined' && process.argv[1] && process.argv[1].endsWith('bot.mjs')) {
