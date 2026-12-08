@@ -50,11 +50,11 @@ export function tierOf(score) { let t = 1; while (score >= tierStart(t + 1)) t++
 /** Fractional level for a score: 3.5 is halfway from the start of level 3 to the start of level 4. */
 export function levelAt(score) { const t = tierOf(score); return t + (score - tierStart(t)) / (tierStart(t + 1) - tierStart(t)); }
 //                level: 1    2    3    4    5    6    7    8
-const VX = [0, 230, 236, 245, 254, 262, 270, 278, 286];
-const VT = [0, 230, 238, 253, 269, 283, 297, 311, 323];
-const GMIN = [0, 125, 120, 111, 103, 97, 92, 88, 86];
-const SMIN = [0, 70, 75, 85, 95, 104, 112, 120, 128];
-const PSPIKE = [0, 0.72, 0.75, 0.805, 0.85, 0.885, 0.91, 0.93, 0.945];
+const VX = [0, 230, 234, 243, 253, 262, 270, 278, 286];
+const VT = [0, 230, 235, 251, 268, 283, 297, 311, 323];
+const GMIN = [0, 125, 123, 113, 104, 97, 92, 88, 86];
+const SMIN = [0, 70, 72, 83, 94, 104, 112, 120, 128];
+const PSPIKE = [0, 0.72, 0.735, 0.795, 0.845, 0.885, 0.91, 0.93, 0.945];
 const knot = (K, L) => { const i = Math.min(K.length - 2, Math.floor(L)), f = L - i; return K[i] + (K[i + 1] - K[i]) * f; };
 const ramp = (L, from, to, top) => top * Math.max(0, Math.min(1, (L - from) / (to - from)));
 /**
